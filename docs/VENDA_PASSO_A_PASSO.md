@@ -113,6 +113,13 @@ como artefato do GitHub** (antes qualquer conta logada podia baixar).
 5. (Opcional) **Settings → Payment methods**: Pix para o Brasil, se a sua conta oferecer.
 
 ## 6. Supabase (tela em inglês)
+> Situação em 28/11: a conta grátis já tem 2 projetos, numa organização criada pela integração da Vercel:
+> **"mirante"** (em uso: o app de notícias, ~12 mil notícias — **não mexer**) e **"matsu-loja"** (criado em 14/11,
+> **sem nenhuma tabela**). Caminho mais simples: usar o "matsu-loja" para a Fornalha (pule o passo 6.1; se quiser,
+> renomeie em Project Settings → General → Project name). Se preferir um projeto novo e não houver vaga, só você
+> decide pausar ou excluir outro (Settings → General → "Pause project"/"Delete project"; excluir apaga os dados para
+> sempre). Como a organização é da Vercel, criar ou excluir pode ter de passar pelo painel da Vercel.
+
 1. **New project** → nome `fornalha-loja` → região **South America (São Paulo)** → senha forte → **Create**.
 2. **SQL Editor → New query** → cole o arquivo `site/supabase/compras.sql` → **Run**. (Se o conector do Supabase
    estiver ligado, eu rodo isso.)

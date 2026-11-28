@@ -84,7 +84,9 @@ Feito (testes verdes aqui no Linux; falta o CI e o PC do criador):
   modo navegador (Projeto e Licenças ficam vazias sem o app; quando o criador tiver capturas do PC dele, com
   galeria e 3D, trocar em `site/publico/img/`). Conferido no PC (1280) e no celular (390), sem rolagem lateral.
 - **Contas vistas depois (28/11):** o conector novo da Stripe continua só com "Sterling AI" em modo real; o do
-  Supabase mostra "matsu-loja" e "mirante" (nenhum da Fornalha; não mexi); o R2 continua desligado.
+  Supabase mostra "matsu-loja" (sem tabelas, conferido) e "mirante" (em uso, app de notícias: não mexer), numa
+  organização da integração da Vercel; sugestão: usar o "matsu-loja" para a loja (decisão do criador). O R2 continua
+  desligado. GitHub Sponsors: painel verde, revisão do GitHub pendente; o site diz "em breve" até aprovar.
 - **Decisão técnica:** preço da Stripe em **USD 15 com currency_options BRL 79** ("manual currency prices"): o
   Checkout mostra R$ 79 exatos no Brasil e US$ 15 fora; a Adaptive Pricing converteria pelo câmbio. O mesmo
   instalador serve para o teste e para quem comprou (a chave libera); o download fica no site, não no GitHub.

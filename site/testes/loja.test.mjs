@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { conferirAssinaturaStripe, gerarChave, conferirChave, b64url, registrarCompra, dataDe } from "../lib/loja.js";
+import { conferirAssinaturaStripe, gerarChave, conferirChave, b64url, registrarCompra, dataDe, ehDaFornalha, LINKS_DA_FORNALHA, URL_COMPRA } from "../lib/loja.js";
 
 async function parDeChaves() {
   const k = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -51,9 +51,9 @@ test("registrar a compra: só pago, e-mail em minúsculas, grava no Supabase sem
   const chamadas = [];
   globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); return new Response(null, { status: 201 }); };
   const env = { CHAVE_PRIVADA_ASSINATURA: privada, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
-  assert.equal(await registrarCompra(env, { id: "cs_test_2", payment_status: "unpaid", created: 1_800_000_000 }), null);
+  assert.equal(await registrarCompra(env, { id: "cs_test_2", payment_link: LINKS_DA_FORNALHA[0], payment_status: "unpaid", created: 1_800_000_000 }), null);
   assert.equal(chamadas.length, 0);
-  const r = await registrarCompra(env, { id: "cs_test_2", payment_status: "paid", created: 1_800_000_000, customer_details: { email: "Pessoa@Exemplo.com" }, currency: "brl", amount_total: 7900, livemode: false });
+  const r = await registrarCompra(env, { id: "cs_test_2", payment_link: LINKS_DA_FORNALHA[0], payment_status: "paid", created: 1_800_000_000, customer_details: { email: "Pessoa@Exemplo.com" }, currency: "brl", amount_total: 7900, livemode: false });
   assert.equal(r.email, "pessoa@exemplo.com");
   assert.equal(chamadas.length, 1);
   assert.match(chamadas[0].url, /compras\?on_conflict=stripe_sessao$/);
@@ -65,41 +65,23 @@ test("registrar a compra: só pago, e-mail em minúsculas, grava no Supabase sem
   assert.equal(dataDe(1_800_000_000), "2027-01-15");
 });
 
-// ---- rotas (Pages Functions) com R2 e fetch simulados ----
-import { onRequestPost as webhook } from "../functions/api/stripe-webhook.js";
-import { onRequestGet as baixar } from "../functions/api/baixar.js";
-import { onRequestGet as compra } from "../functions/api/compra.js";
-
-function r2(objetos) {
-  return { async get(k) { const v = objetos[k]; if (v === undefined) return null; const t = typeof v === "string" ? v : JSON.stringify(v);
-    return { body: t, size: t.length, json: async () => JSON.parse(t) }; } };
-}
-
-test("webhook sem assinatura certa é recusado e não grava nada", async () => {
-  let gravou = false;
-  globalThis.fetch = async () => { gravou = true; return new Response("{}"); };
-  const req = new Request("https://x/api/stripe-webhook", { method: "POST", body: "{}", headers: { "stripe-signature": "t=1,v1=00" } });
-  const r = await webhook({ request: req, env: { STRIPE_WEBHOOK_SECRET: "whsec_x" } });
-  assert.equal(r.status, 400);
-  assert.equal(gravou, false);
-});
-
-test("baixar entrega o arquivo da versão publicada e recusa sistema desconhecido", async () => {
-  const env = { INSTALADORES: r2({ "atual.json": { versao: "0.1.0", arquivos: { windows: "compilacoes/abc/windows/Fornalha_0.1.0_x64-setup.exe" }, sha256: { windows: "ff" } },
-    "compilacoes/abc/windows/Fornalha_0.1.0_x64-setup.exe": "MZ..." }) };
-  const ok = await baixar({ request: new Request("https://x/api/baixar?so=windows"), env });
-  assert.equal(ok.status, 200);
-  assert.match(ok.headers.get("content-disposition"), /Fornalha_0\.1\.0_x64-setup\.exe/);
-  assert.equal(ok.headers.get("x-sha256"), "ff");
-  assert.equal((await baixar({ request: new Request("https://x/api/baixar?so=mac"), env })).status, 400);
-  assert.equal((await baixar({ request: new Request("https://x/api/baixar?so=deb"), env })).status, 404);
-  assert.equal((await baixar({ request: new Request("https://x/api/baixar?so=windows"), env: { INSTALADORES: r2({}) } })).status, 404);
-});
-
-test("página de obrigado recusa id de sessão estranho sem chamar a Stripe", async () => {
+test("só compra feita pelos links da Fornalha vira chave (a conta vende outros produtos)", async () => {
+  const { privada } = await parDeChaves();
   let chamou = false;
-  globalThis.fetch = async () => { chamou = true; return new Response("{}"); };
-  const r = await compra({ request: new Request("https://x/api/compra?session_id=../../v1/customers"), env: {} });
-  assert.equal(r.status, 400);
+  globalThis.fetch = async () => { chamou = true; return new Response(null, { status: 201 }); };
+  const env = { CHAVE_PRIVADA_ASSINATURA: privada, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
+  const outro = { id: "cs_live_outro", payment_status: "paid", created: 1_800_000_000, payment_link: "plink_de_outro_produto", customer_details: { email: "a@b.com" } };
+  assert.equal(ehDaFornalha(outro), false);
+  assert.equal(await registrarCompra(env, outro), null);
+  assert.equal(await registrarCompra(env, { ...outro, payment_link: undefined }), null);
   assert.equal(chamou, false);
+  assert.equal(ehDaFornalha({ ...outro, payment_link: LINKS_DA_FORNALHA[0] }), true);
+  assert.ok(URL_COMPRA.pt.startsWith("https://buy.stripe.com/") && URL_COMPRA.en.startsWith("https://buy.stripe.com/"));
+});
+
+test("o site aponta o botão Comprar para os links da Fornalha", async () => {
+  const pt = readFileSync(new URL("../publico/index.html", import.meta.url), "utf8");
+  const en = readFileSync(new URL("../publico/en/index.html", import.meta.url), "utf8");
+  assert.ok(pt.includes(URL_COMPRA.pt) && !pt.includes(URL_COMPRA.en));
+  assert.ok(en.includes(URL_COMPRA.en) && !en.includes(URL_COMPRA.pt));
 });

@@ -5,8 +5,8 @@
 //! - A **chave de ativação** é assinada pela loja (Ed25519) e conferida **aqui, sem internet** (regra "sem
 //!   telemetria"): `FORNALHA-<dados>.<assinatura>`, as duas partes em base64url sem `=`. Os dados são um
 //!   JSON pequeno (`{"p":"fornalha3d","v":1,"c":"<compra>","e":"<e-mail>","d":"<data>"}`) e a assinatura é
-//!   sobre esses bytes. A chave **privada** fica só como segredo do Worker da loja; a **pública** entra na
-//!   compilação por `FORNALHA_CHAVE_PUBLICA` (32 bytes em base64url, variável do repositório no CI).
+//!   sobre esses bytes. A chave **privada** fica só no banco da loja (Supabase, tabela privada); a **pública**
+//!   está embutida abaixo (32 bytes em base64url).
 //! - Depois dos 14 dias sem chave, só as ferramentas que **geram** param, com a mensagem e os botões
 //!   "Comprar" e "Ativar"; abrir projetos, ver a galeria e exportar continua livre.
 //!
@@ -30,10 +30,11 @@ pub const PRODUTO: &str = "fornalha3d";
 /// Site da loja (subdomínio grátis da Cloudflare por enquanto).
 /// Termina em "/" para a lista de links permitidos da janela não aceitar outro domínio que comece igual.
 pub const SITE: &str = "https://fornalha3d.pages.dev/";
-/// Chave pública da loja, embutida na compilação (vazia numa compilação sem ela: a ativação avisa).
+/// Chave pública da loja (a privada fica só no banco da loja, no Supabase). Quem compila pode trocar por
+/// `FORNALHA_CHAVE_PUBLICA`; o padrão é a da loja oficial (criada em 28/11/2026, rota /chave-publica).
 pub const CHAVE_PUBLICA: &str = match option_env!("FORNALHA_CHAVE_PUBLICA") {
     Some(c) => c,
-    None => "",
+    None => "wk8jlLq5ac1DS8KPsRnDS8HQacFK1vITpYjOzWp-BuU",
 };
 
 /// Ferramentas que geram algo (param depois do teste sem chave). O resto (ver, abrir, organizar) segue livre.
@@ -308,6 +309,11 @@ mod testes {
         // lixo
         assert!(conferir_chave("FORNALHA-abc", &p).is_err());
         assert!(conferir_chave("", &p).is_err());
+    }
+
+    #[test]
+    fn a_chave_publica_da_loja_embutida_e_valida() {
+        assert!(ler_chave_publica(CHAVE_PUBLICA).is_some());
     }
 
     #[test]

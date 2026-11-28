@@ -3,6 +3,8 @@
 Rode depois de mudar o texto: python3 site/gerar/inicio.py"""
 import os
 AQUI = os.path.dirname(os.path.abspath(__file__))
+# links de pagamento da Stripe (modo real), iguais a LINKS_DA_FORNALHA em site/lib/loja.js
+COMPRA = {"pt": "https://buy.stripe.com/6oUdR8h1GabufJf362cjS01", "en": "https://buy.stripe.com/00w7sKfXC4RafJf8qmcjS02"}
 PUB = os.path.join(AQUI, "..", "publico")
 
 ICONES = {
@@ -58,7 +60,7 @@ T = {
   r_preco="Preço", h_preco="Um pagamento. Sem assinatura. Sem porcentagem.",
   p_titulo="Acesso antecipado", p_valor="R$ 79", p_sub="no Brasil · US$ 15 fora do Brasil",
   p_lista=["Pagamento único: as atualizações novas estão incluídas","O que você fizer é seu: venda o jogo sem nos pagar porcentagem","Chave conferida no seu PC, sem internet","Pagamento pela Stripe, na moeda do seu país"],
-  comprar="Comprar", idioma="pt",
+  comprar="Comprar", idioma="pt", nota_pagamento="Abre a página de pagamento da Stripe (cartão ou Pix). Na fatura aparece “STERLING AI* FORNALHA 3D”.",
   t_titulo="Versão de teste", t_valor="14 dias", t_sub="com tudo liberado",
   t_texto="Depois, a Fornalha pede a chave para continuar gerando; os seus projetos continuam abertos e seus.",
   carregando="Carregando…",
@@ -118,7 +120,7 @@ T = {
   r_preco="Price", h_preco="One payment. No subscription. No revenue share.",
   p_titulo="Early access", p_valor="US$ 15", p_sub="outside Brazil · R$ 79 in Brazil",
   p_lista=["One-time payment: new updates included","What you make is yours: sell your game, no cut for us","Key checked on your PC, offline","Payment through Stripe"],
-  comprar="Buy", idioma="en",
+  comprar="Buy", idioma="en", nota_pagamento="Opens Stripe\u2019s payment page. Your statement shows “STERLING AI* FORNALHA 3D”.",
   t_titulo="Trial", t_valor="14 days", t_sub="everything unlocked",
   t_texto="Afterwards Fornalha asks for the key to keep generating; your projects stay open and yours.",
   carregando="Loading…",
@@ -231,7 +233,8 @@ def pagina(t):
       <h3>{t["p_titulo"]}</h3>
       <div class="preco">{t["p_valor"]}</div><p>{t["p_sub"]}</p>
       <ul class="lista-check">{lis(t["p_lista"])}</ul>
-      <form method="post" action="/api/comprar" class="acoes"><input type="hidden" name="idioma" value="{t["idioma"]}"><button class="botao quente" type="submit">{t["comprar"]}</button></form>
+      <div class="acoes"><a class="botao quente" href="{COMPRA[t["idioma"]]}" rel="noopener">{t["comprar"]}</a></div>
+      <p class="nota">{t["nota_pagamento"]}</p>
     </div>
     <div class="cartao" id="baixar">
       <h3>{t["t_titulo"]}</h3>

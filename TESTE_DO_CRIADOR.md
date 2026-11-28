@@ -239,7 +239,7 @@ Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a 
 - [ ] Ajustes mostra no alto "Versão de teste: faltam 14 dias de 14" (instalação nova) e os botões Comprar,
       Ativar, Procurar atualização e Apoiar. Comprar, Procurar atualização e Apoiar **só abrem o navegador** no site.
 - [ ] Ativar com uma chave errada (ex.: "FORNALHA-abc") diz "Esta chave não é válida" na hora.
-- [ ] Com a compra de teste (docs/VENDA_PASSO_A_PASSO.md, passo 8): colar a chave → "Ativada ✓" com o e-mail;
+- [ ] Com a compra de verdade para testar (docs/VENDA_PASSO_A_PASSO.md, "O que falta", item 4): colar a chave → "Ativada ✓" com o e-mail;
       fechar e abrir a Fornalha → continua ativada.
 - [ ] Ajustes → Licenças de terceiros → Ver abre a lista; o arquivo LICENCAS-DE-TERCEIROS.html está na pasta do
       programa (%LOCALAPPDATA%\Fornalha).

@@ -1,16 +1,11 @@
-// Núcleo da loja da Fornalha 3D (roda nas Pages Functions da Cloudflare e nos testes do Node).
+// Núcleo da loja da Fornalha 3D. Roda na função "loja" do Supabase (Deno) e nos testes do Node.
 // Sem dependências: só Web Crypto e fetch.
 //
-// Segredos (postos pelo criador no painel da Cloudflare; nunca no repositório):
-//   STRIPE_SECRET_KEY          chave secreta da Stripe (sk_test_... no teste, sk_live_... na venda)
-//   STRIPE_WEBHOOK_SECRET      segredo do webhook (whsec_...)
-//   SUPABASE_SERVICE_ROLE_KEY  chave de serviço do Supabase
-//   CHAVE_PRIVADA_ASSINATURA   chave privada Ed25519 da loja (PKCS8 em base64url), gerada em ferramentas/chave-da-loja.html
-// Variáveis (não secretas):
-//   STRIPE_PRICE_ID            preço "Fornalha 3D — acesso antecipado" (USD 15 + opção BRL 79)
-//   SUPABASE_URL, SUPABASE_ANON_KEY  (a anon é pública: o login do site usa)
-//   SITE_URL                   ex.: https://fornalha3d.pages.dev
-// Ligação (binding): INSTALADORES = bucket R2 privado com os instaladores.
+// Desenho (28/11, noite, pedido do criador: "o máximo que você conseguir fazer"):
+// - Pagamento por Payment Link da Stripe (sem chave secreta da Stripe em lugar nenhum).
+// - O webhook da Stripe chega na função; o segredo do webhook e o par de chaves de assinatura ficam na tabela
+//   privada public.config (RLS sem policy: só a chave de serviço lê).
+// - Instaladores no Storage privado do Supabase; o CI envia com o token OIDC do GitHub (sem segredo no GitHub).
 
 export const PRODUTO = "fornalha3d";
 
@@ -85,47 +80,13 @@ export function dataDe(seg) {
   return new Date(seg * 1000).toISOString().slice(0, 10);
 }
 
-// ---------- Stripe ----------
-function formulario(obj, prefixo = "", out = new URLSearchParams()) {
-  for (const [k, v] of Object.entries(obj)) {
-    const nome = prefixo ? `${prefixo}[${k}]` : k;
-    if (v === undefined || v === null) continue;
-    if (typeof v === "object") formulario(v, nome, out);
-    else out.append(nome, String(v));
-  }
-  return out;
-}
+/** Links de pagamento da Fornalha (modo real, criados em 28/11). A conta da Stripe vende outros produtos também. */
+export const LINKS_DA_FORNALHA = ["plink_1UgudSD1K5eXbkaBhm1wJpRC", "plink_1UgudcD1K5eXbkaBZMerZArg"];
+export const URL_COMPRA = { pt: "https://buy.stripe.com/6oUdR8h1GabufJf362cjS01", en: "https://buy.stripe.com/00w7sKfXC4RafJf8qmcjS02" };
 
-export async function stripe(env, metodo, caminho, corpo) {
-  const r = await fetch(`https://api.stripe.com/v1/${caminho}`, {
-    method: metodo,
-    headers: {
-      authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    body: corpo ? formulario(corpo) : undefined,
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(`Stripe: ${(j.error && j.error.message) || r.status}`);
-  return j;
-}
-
-/** Abre o Checkout da Stripe. O preço tem USD (padrão) e BRL em currency_options: a Stripe mostra real no Brasil. */
-export async function criarCheckout(env, idioma) {
-  const site = (env.SITE_URL || "").replace(/\/$/, "");
-  const en = idioma === "en";
-  return stripe(env, "POST", "checkout/sessions", {
-    mode: "payment",
-    line_items: { 0: { price: env.STRIPE_PRICE_ID, quantity: 1 } },
-    locale: en ? "en" : "pt-BR",
-    success_url: `${site}${en ? "/en" : ""}/obrigado.html?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${site}${en ? "/en/" : "/"}#comprar`,
-    // recibo e chave vão para o e-mail que a pessoa digitar no Checkout
-    customer_creation: "if_required",
-    metadata: { produto: PRODUTO },
-    // a conta da Stripe é a Sterling AI: na fatura do cartão aparece "STERLING AI* FORNALHA 3D"
-    payment_intent_data: { statement_descriptor_suffix: "FORNALHA 3D", metadata: { produto: PRODUTO } },
-  });
+/** Só gera chave para compra feita por um link da Fornalha (nunca para os outros produtos da mesma conta). */
+export function ehDaFornalha(sessao) {
+  return !!sessao && LINKS_DA_FORNALHA.includes(sessao.payment_link);
 }
 
 // ---------- Supabase (só pela chave de serviço, no servidor) ----------
@@ -150,7 +111,7 @@ async function supabase(env, metodo, caminho, corpo, extra = {}) {
  * A chave sai da data da sessão (não da hora de agora): a mesma compra gera sempre a mesma chave.
  */
 export async function registrarCompra(env, sessao) {
-  if (sessao.payment_status !== "paid") return null;
+  if (!ehDaFornalha(sessao) || sessao.payment_status !== "paid") return null;
   const email = ((sessao.customer_details && sessao.customer_details.email) || sessao.customer_email || "").toLowerCase();
   const chave = await gerarChave({ compra: sessao.id, email, data: dataDe(sessao.created) }, env.CHAVE_PRIVADA_ASSINATURA);
   await supabase(
@@ -184,14 +145,8 @@ export async function emailDoLogin(env, token) {
   return u && u.email && (u.email_confirmed_at || u.confirmed_at) ? u.email.toLowerCase() : null;
 }
 
-// ---------- Instaladores (R2 privado) ----------
+// ---------- Instaladores ----------
 export const SISTEMAS = { windows: "Windows (.exe)", deb: "Linux (.deb)", rpm: "Linux (.rpm)", appimage: "Linux (AppImage)" };
-
-/** Lê atual.json (escrito pelo workflow "Publicar versão na loja", só quando o criador manda). */
-export async function versaoAtual(env) {
-  const o = env.INSTALADORES && (await env.INSTALADORES.get("atual.json"));
-  return o ? o.json() : null;
-}
 
 export function json(dados, status = 200, extra = {}) {
   return new Response(JSON.stringify(dados), {

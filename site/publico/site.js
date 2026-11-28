@@ -25,16 +25,18 @@
     compra: "Compra", baixar: "Baixar",
   };
   const NOMES = { windows: "Windows (.exe)", deb: "Linux (.deb)", rpm: "Linux (.rpm)", appimage: "Linux (AppImage)" };
+  // servidor da loja: função "loja" no Supabase (projeto fornalha-loja)
+  const API = "https://epnhhtqishyideuxgdix.supabase.co/functions/v1/loja";
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let config = null;
   async function versao() {
     if (config) return config;
-    try { config = await (await fetch("/api/versao")).json(); } catch (_) { config = {}; }
+    try { config = await (await fetch(API + "/versao")).json(); } catch (_) { config = {}; }
     return config;
   }
   function botoesDeBaixar(sistemas) {
-    return (sistemas || []).map((s) => `<a class="botao" href="/api/baixar?so=${s}">${T.baixar} · ${NOMES[s] || s}</a>`).join(" ");
+    return (sistemas || []).map((s) => `<a class="botao" href="${API}/baixar?so=${s}">${T.baixar} · ${NOMES[s] || s}</a>`).join(" ");
   }
   function chaveHtml(chave) {
     return `<div class="chave" id="chave-texto">${esc(chave)}</div><p><button class="botao" data-copiar>${T.copiar}</button></p>`;
@@ -61,10 +63,10 @@
     const tentar = async (n) => {
       ob.innerHTML = `<p>${T.conferindo}</p>`;
       try {
-        const r = await (await fetch("/api/compra?session_id=" + encodeURIComponent(id || ""))).json();
+        const r = await (await fetch(API + "/compra?session_id=" + encodeURIComponent(id || ""))).json();
         if (r.pago) {
           ob.innerHTML = chaveHtml(r.chave) + `<p class="nota">${esc(r.email)}</p><div class="acoes">${botoesDeBaixar(r.sistemas)}</div>`;
-        } else if (n < 4) setTimeout(() => tentar(n + 1), 4000);
+        } else if (n < 10) setTimeout(() => tentar(n + 1), 4000);
         else ob.innerHTML = `<p>${T.naoPago}</p>`;
       } catch (_) { ob.innerHTML = `<p>${T.erro}</p>`; }
     };
@@ -80,7 +82,7 @@
     const mostrar = async (tk) => {
       conta.innerHTML = `<p>${T.conferindo}</p>`;
       try {
-        const r = await fetch("/api/minhas-compras", { headers: { authorization: "Bearer " + tk } });
+        const r = await fetch(API + "/minhas-compras", { headers: { authorization: "Bearer " + tk } });
         const j = await r.json();
         if (!r.ok) { conta.innerHTML = `<p>${esc(j.erro || T.erro)}</p>`; return; }
         if (!j.compras.length) { conta.innerHTML = `<p>${T.nenhuma}</p><p class="nota">${esc(j.email)}</p>`; return; }

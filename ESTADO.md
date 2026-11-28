@@ -50,59 +50,37 @@ jogos), Stripe com real e dólar, Cloudflare (Pages, Worker, R2) e Supabase, sub
 botão Apoiar pelo **GitHub Sponsors** (pedido pendente no GitHub), sem itch.io e sem assinatura. Stripe e
 Cloudflare conectados; o Supabase o criador está conectando.
 
-### Fase 5 — venda: montada nesta sessão (28/11, noite), falta o criador ligar as contas
-Passo a passo para o criador (onde clicar, idioma de cada tela): **[docs/VENDA_PASSO_A_PASSO.md](docs/VENDA_PASSO_A_PASSO.md)**.
-Feito (testes verdes aqui no Linux; falta o CI e o PC do criador):
-- **App:** módulo `acesso` (crates/fornalha-core/src/acesso.rs). Teste de **14 dias** do primeiro uso, guardado em
-  `config/acesso.json` e numa marca em `dados/.fornalha-inicio` (vale a mais antiga; relógio voltando não devolve
-  dias). Depois disso, **só as ferramentas que geram** param com o erro `teste_acabou` (abrir projeto, galeria,
-  licenças e exportar seguem livres), na janela e pelo MCP. **Chave Ed25519** `FORNALHA-<dados>.<assinatura>`
-  conferida no PC, sem internet; a pública entra na compilação por `FORNALHA_CHAVE_PUBLICA` (variável do repositório;
-  sem ela, a ativação avisa). Janela: painel no alto de **Ajustes** (situação, Comprar, Ativar, Procurar atualização,
-  Apoiar — os links só abrem o navegador no site) e a janela "A versão de teste acabou" com Comprar/Ativar. Rotas só
-  da pessoa: `/janela/acesso` (GET situação, POST ativar/desativar). 8 testes de unidade + 2 de integração (uma chave
-  feita pela loja em JavaScript vale no app).
-- **Licenças de terceiros:** `scripts/avisos/gerar.sh` (cargo-about) gera `app/ui/licencas-de-terceiros.html`
-  (todas as bibliotecas Rust do app + Ignis, model-viewer, Lit, three.js, fontes OFL, NSIS, WebView/WebKitGTK); vai
-  dentro do app (Ajustes → Licenças de terceiros), ao lado do exe (`LICENCAS-DE-TERCEIROS.html`) e no site
-  (`/licencas.html`). O CI gera de novo antes de cada instalador e para se aparecer licença fora da lista aceita.
-- **CI:** os instaladores **não saem mais como artefato do GitHub**; com os segredos `R2_*`, vão para o R2 privado
-  (`compilacoes/<commit>/<sistema>/`, com SHA-256). Workflow novo **"Publicar versão na loja"** (só manual) escreve
-  `atual.json` apontando a loja para um commit. O CI roda os testes da loja (`site`, `npm test`).
-- **Site** (`site/`, Cloudflare Pages com Functions; português e inglês): o que faz, onde foi testada com honestidade
-  (RX 580 e processador provados; **NVIDIA nunca testada**), requisitos, preço (R$ 79 / US$ 15), comprar, baixar o
-  teste, perguntas, termos e privacidade (**rascunho, não é orientação jurídica**), obrigado, minha conta (login por
-  link do Supabase), licenças, gerador do par de chaves no navegador (`/ferramentas/chave-da-loja.html`).
-  Functions: `/api/comprar` (Checkout), `/api/stripe-webhook` (assinatura conferida), `/api/compra` (obrigado: confere
-  na Stripe, grava, devolve a chave), `/api/minhas-compras` (login), `/api/baixar` (R2), `/api/versao`. Tabela
-  `site/supabase/compras.sql` (RLS ligado, sem policy). 7 testes em Node.
-- **Visual do site (pedido do criador: "faz um site bem bacana"):** mesma identidade da janela (forja escura,
-  latão, brasa, Cormorant + Archivo hospedadas no próprio site), abertura com a foto da janela de verdade (estação
-  Forjar), "como funciona" em 3 passos, cartões com ícones, vitrine "do conceito ao 3D" com as referências do
-  templário dos testes (`tests/dados/`), vitrine dos Agentes com a foto da estação, honestidade, preço e chamada
-  final. A página inicial sai de `site/gerar/inicio.py` (pt e en do mesmo modelo). Fotos da janela tiradas aqui no
-  modo navegador (Projeto e Licenças ficam vazias sem o app; quando o criador tiver capturas do PC dele, com
-  galeria e 3D, trocar em `site/publico/img/`). Conferido no PC (1280) e no celular (390), sem rolagem lateral.
-- **Contas vistas depois (28/11):** o conector novo da Stripe continua só com "Sterling AI" em modo real; o do
-  Supabase mostra "matsu-loja" (sem tabelas, conferido) e "mirante" (em uso, app de notícias: não mexer), numa
-  organização da integração da Vercel; sugestão: usar o "matsu-loja" para a loja (decisão do criador). O R2 continua
-  desligado. GitHub Sponsors: painel verde, revisão do GitHub pendente; o site diz "em breve" até aprovar.
-- **Decisão técnica:** preço da Stripe em **USD 15 com currency_options BRL 79** ("manual currency prices"): o
-  Checkout mostra R$ 79 exatos no Brasil e US$ 15 fora; a Adaptive Pricing converteria pelo câmbio. O mesmo
-  instalador serve para o teste e para quem comprou (a chave libera); o download fica no site, não no GitHub.
-- **Contas (28/11):** a Stripe conectada é **"Sterling AI", só modo real** — nada foi criado nela; falta o criador
-  confirmar a conta e reconectar com a sandbox de teste. **R2 desligado** na Cloudflare (o painel pede para ligar).
-  Conector do **Supabase não apareceu** nesta sessão. O conector da Cloudflare (antigo) não publica Pages: o criador
-  liga o repositório no painel (passo 3 do passo a passo).
-- **Feito pelos conectores (28/11, noite, a pedido do criador: "é para fazer na conta real"):** R2
-  `fornalha-instaladores` (privado); Supabase: "matsu-loja" **pausado** (o criador pediu para excluir; o conector não
-  exclui) e projeto novo **`fornalha-loja`** (epnhhtqishyideuxgdix, sa-east-1, grátis) com a tabela `compras`; Stripe
-  **modo real**, conta "Sterling AI" (é a do criador): produto `prod_fornalha3d_acesso_antecipado`, preço
-  `price_1UguO6D1K5eXbkaBSQWlwmeX` (USD 1500 + BRL 7900). Conta BR, Pix ativo. Checkout com
-  `statement_descriptor_suffix` "FORNALHA 3D". Chave secreta e webhook ficam com o criador (o segredo apareceria ao agente).
-- **Falta (antigo):** o criador fazer os passos 0–6; eu criar o bucket e o produto/preço de teste quando os conectores
-  deixarem; a compra de teste; o TESTE_DO_CRIADOR 9h e 9i; o "pode" para o modo real. Endereço do site embutido no
-  app: `https://fornalha3d.pages.dev/` (se o nome do projeto mudar, trocar em `acesso.rs`).
+### Fase 5 — venda: montada e no modo real (28/11, noite)
+Passo a passo do criador e o estado de cada conta: **[docs/VENDA_PASSO_A_PASSO.md](docs/VENDA_PASSO_A_PASSO.md)**.
+Pedido do criador: "o máximo que você conseguir fazer"; conta da Stripe **"Sterling AI"** (é a dele) e **direto no
+modo real**.
+- **App:** módulo `acesso` (crates/fornalha-core/src/acesso.rs): teste de **14 dias** do primeiro uso
+  (`config/acesso.json` + marca `dados/.fornalha-inicio`; vale a mais antiga; relógio voltando não devolve dias);
+  depois, só as ferramentas que geram param (`teste_acabou`), na janela e pelo MCP. **Chave Ed25519**
+  `FORNALHA-<dados>.<assinatura>` conferida no PC, sem internet; **a chave pública da loja está embutida**
+  (`wk8jlLq5…`, a da função `loja`; `FORNALHA_CHAVE_PUBLICA` troca na compilação). Ajustes: situação, Comprar, Ativar,
+  Procurar atualização, Apoiar (só abrem o navegador). Rotas só da pessoa: `/janela/acesso`.
+- **Licenças de terceiros:** `scripts/avisos/gerar.sh` (cargo-about) → `app/ui/licencas-de-terceiros.html`, dentro do
+  app (Ajustes), ao lado do exe e no site; o CI gera de novo e para se aparecer licença fora da lista.
+- **Loja (sem chave secreta da Stripe):** links de pagamento da Stripe (modo real, preço USD 15 + BRL 79, Pix ativo) →
+  webhook → função **`loja`** no Supabase (`site/supabase/functions/loja/index.ts` + `site/lib/loja.js`; publicada
+  pelo conector, versão 2) → grava em `compras` e gera a chave com a privada guardada em `config` (criada pela própria
+  função). Só compra dos **dois links da Fornalha** vira chave (a conta vende outros produtos). Banco em
+  `site/supabase/banco.sql` (RLS sem policy em tudo). **Provado ao vivo:** aviso assinado com o segredo real →
+  chave gerada e conferida com a pública; outro produto recusado; registro de teste apagado.
+- **CI:** o instalador não sai mais como artefato do GitHub. **Instaladores → Run workflow → publicar_na_loja**: depois
+  dos testes, envia .exe/.deb/.rpm (e o AppImage se couber em 50 MB) ao Storage privado com o **token OIDC do GitHub**
+  (sem segredo; a função só aceita este repositório, id 1465016065, e só `workflow_dispatch`) e o job "Publicar na loja"
+  aponta o site para o commit. **Ainda não rodado** (o envio ao Storage só se prova no CI).
+- **Site** (`site/publico`, pt e en, a cara da janela, fotos reais): Cloudflare Pages só estático. Comprar → links da
+  Stripe; baixar/obrigado/minha conta → função `loja`. Termos e privacidade em **rascunho** (não é orientação jurídica).
+- **Contas:** Stripe "Sterling AI" (BR, pessoa física, Pix ativo). Supabase: `fornalha-loja` (epnhhtqishyideuxgdix,
+  sa-east-1) criado; "matsu-loja" **pausado** (o criador pediu para excluir; o conector não exclui); "mirante" (app de
+  notícias, em uso) intocado. Cloudflare: R2 `fornalha-instaladores` criado e vazio (reserva). GitHub Sponsors:
+  revisão pendente; o site diz "em breve".
+- **Falta (só o criador):** ligar o repositório no Cloudflare Pages (root `site`, saída `publico`); Supabase →
+  Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
+  TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.
 
 ### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
 O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não

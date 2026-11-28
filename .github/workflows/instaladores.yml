@@ -1,15 +1,28 @@
 name: Instaladores
 
 # Gera os instaladores a cada push, instala cada um como a pessoa faria e testa o app instalado.
-# Fase 5 (venda): o instalador NÃO sai mais como artefato do GitHub (num repositório público qualquer conta
-# logada baixa artefato). Ele vai para o bucket R2 PRIVADO da loja, em compilacoes/<commit>/, só quando os
-# segredos R2_* existem. GERAR NÃO É PUBLICAR: a loja só entrega uma compilação depois que o criador roda o
-# workflow "Publicar versão na loja" com o commit escolhido.
+# Fase 5 (venda): o instalador NÃO sai como artefato do GitHub (num repositório público qualquer conta logada
+# baixa artefato). Para pôr uma versão na loja: Actions → Instaladores → Run workflow → marcar
+# "publicar_na_loja". Depois dos testes, cada job envia o instalador para o Storage privado da loja (Supabase)
+# com o token OIDC do GitHub (sem segredo) e o job "Publicar na loja" aponta o site para esta compilação.
 
 on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      publicar_na_loja:
+        description: "Depois dos testes, mandar estes instaladores para a loja e publicar no site"
+        type: boolean
+        default: false
+      versao:
+        description: "Nome da versão que o site mostra"
+        type: string
+        default: "0.1.0 acesso antecipado"
+
+permissions:
+  contents: read
+  id-token: write
 
 concurrency:
   group: instaladores-${{ github.ref }}
@@ -21,14 +34,6 @@ env:
   # a janela mostra a data e o código da compilação (a pessoa vê se atualizou)
   FORNALHA_COMPILACAO: ${{ github.sha }}
   FORNALHA_DATA_COMPILACAO: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
-  # chave PÚBLICA da loja (variável do repositório, não segredo): o app confere a chave de ativação com ela
-  FORNALHA_CHAVE_PUBLICA: ${{ vars.FORNALHA_CHAVE_PUBLICA }}
-  # envio para o R2 privado (segredos postos pelo criador em Settings → Secrets and variables → Actions)
-  R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-  AWS_DEFAULT_REGION: auto
-  R2_BUCKET: ${{ vars.R2_BUCKET || 'fornalha-instaladores' }}
 
 jobs:
   windows:
@@ -53,10 +58,6 @@ jobs:
         working-directory: app/src-tauri
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles nsis
 
-      - name: Enviar o instalador para o R2 privado da loja (não vai para o GitHub)
-        if: env.AWS_ACCESS_KEY_ID != ''
-        shell: bash
-        run: ./scripts/loja/enviar-r2.sh windows target/release/bundle/nsis/*-setup.exe
 
       - name: Instalar sem perguntar (por usuário, sem administrador)
         shell: pwsh
@@ -113,6 +114,11 @@ jobs:
         shell: pwsh
         run: Stop-Process -Name fornalha -Force -ErrorAction SilentlyContinue
 
+      - name: Enviar o instalador para a loja (só no Run workflow com "publicar_na_loja")
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+        shell: bash
+        run: node scripts/loja/loja-ci.mjs enviar windows target/release/bundle/nsis/*-setup.exe
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -149,12 +155,6 @@ jobs:
           NO_STRIP: "true"
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles deb,rpm,appimage
 
-      - name: Enviar os instaladores para o R2 privado da loja (não vão para o GitHub)
-        if: env.AWS_ACCESS_KEY_ID != ''
-        run: |
-          ./scripts/loja/enviar-r2.sh deb target/release/bundle/deb/*.deb
-          ./scripts/loja/enviar-r2.sh rpm target/release/bundle/rpm/*.rpm
-          ./scripts/loja/enviar-r2.sh appimage target/release/bundle/appimage/*.AppImage
 
       - name: Instalar o .deb e testar o MCP pelo executável instalado
         run: |
@@ -186,9 +186,29 @@ jobs:
           cd testes/mcp-e2e
           APPIMAGE_EXTRACT_AND_RUN=1 FORNALHA_HOME=$RUNNER_TEMP/fh3 FORNALHA_MCP_CMD="$GITHUB_WORKSPACE/$APP" FORNALHA_MCP_ARGS=--mcp node teste.mjs
 
+      - name: Enviar os instaladores para a loja (só no Run workflow com "publicar_na_loja")
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+        run: |
+          node scripts/loja/loja-ci.mjs enviar deb target/release/bundle/deb/*.deb
+          node scripts/loja/loja-ci.mjs enviar rpm target/release/bundle/rpm/*.rpm
+          node scripts/loja/loja-ci.mjs enviar appimage target/release/bundle/appimage/*.AppImage
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: foto-janela-linux
           path: janela-linux.png
           retention-days: 30
+
+  publicar:
+    name: Publicar na loja
+    needs: [windows, linux]
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apontar o site para esta compilação
+        run: node scripts/loja/loja-ci.mjs publicar "${{ inputs.versao }}"

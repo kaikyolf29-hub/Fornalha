@@ -42,6 +42,14 @@ Só melhorar o que a pessoa vê; o que já funciona fica como está.
 - **Versão visível na janela:** todo instalador sai como 0.1.0, e o reinstalador só diz "Já instalado". Mostrar
   na janela (Ajustes e rodapé) a versão com a data e o código da compilação, para a pessoa saber se atualizou.
 
+### Fase 5 — venda (decidida em 28/11, começa numa sessão nova)
+O criador pediu a venda. Decisões e a montagem estão em **[docs/PLANO_VENDA.md](docs/PLANO_VENDA.md)**:
+código público (todos os direitos reservados), instalador pronto só para quem paga pelo site, versão de teste
+grátis, preço único de acesso antecipado (R$ 79–99 / US$ 15–20, sem porcentagem sobre os jogos), Stripe com
+real e dólar, Cloudflare (Pages, Worker, R2) e Supabase, subdomínio grátis por enquanto, botão Apoiar
+(Apoia.se pedido em 14/11, sem resposta), sem itch.io e sem assinatura. Falta o criador decidir o limite da
+versão de teste e o valor exato; ele conecta a Cloudflare e o Supabase na sessão nova.
+
 ### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
 O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não
 fazer** (o único caminho grátis é a Microsoft Store, que pede conta de desenvolvedor; o criador não quer).
@@ -1078,4 +1086,4 @@ algum desses, avise aqui.
    O jogo de prova está em `testes/mcp-e2e/jogo_de_prova.mjs` (ver a rodada da noite).
 1. Criador: rodar o TESTE_DO_CRIADOR.md no Windows (e, se quiser, no Linux).
 2. Com a placa NVIDIA nova: instalar os modelos de placa em Máquina e rodar a parte 9 do teste.
-3. Fase 5 só quando o criador pedir.
+3. Fase 5 (venda): pedida em 28/11 — seguir o [docs/PLANO_VENDA.md](docs/PLANO_VENDA.md) numa sessão nova.

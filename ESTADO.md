@@ -50,6 +50,43 @@ jogos), Stripe com real e dólar, Cloudflare (Pages, Worker, R2) e Supabase, sub
 botão Apoiar pelo **GitHub Sponsors** (pedido pendente no GitHub), sem itch.io e sem assinatura. Stripe e
 Cloudflare conectados; o Supabase o criador está conectando.
 
+### Fase 5 — venda: montada nesta sessão (28/11, noite), falta o criador ligar as contas
+Passo a passo para o criador (onde clicar, idioma de cada tela): **[docs/VENDA_PASSO_A_PASSO.md](docs/VENDA_PASSO_A_PASSO.md)**.
+Feito (testes verdes aqui no Linux; falta o CI e o PC do criador):
+- **App:** módulo `acesso` (crates/fornalha-core/src/acesso.rs). Teste de **14 dias** do primeiro uso, guardado em
+  `config/acesso.json` e numa marca em `dados/.fornalha-inicio` (vale a mais antiga; relógio voltando não devolve
+  dias). Depois disso, **só as ferramentas que geram** param com o erro `teste_acabou` (abrir projeto, galeria,
+  licenças e exportar seguem livres), na janela e pelo MCP. **Chave Ed25519** `FORNALHA-<dados>.<assinatura>`
+  conferida no PC, sem internet; a pública entra na compilação por `FORNALHA_CHAVE_PUBLICA` (variável do repositório;
+  sem ela, a ativação avisa). Janela: painel no alto de **Ajustes** (situação, Comprar, Ativar, Procurar atualização,
+  Apoiar — os links só abrem o navegador no site) e a janela "A versão de teste acabou" com Comprar/Ativar. Rotas só
+  da pessoa: `/janela/acesso` (GET situação, POST ativar/desativar). 8 testes de unidade + 2 de integração (uma chave
+  feita pela loja em JavaScript vale no app).
+- **Licenças de terceiros:** `scripts/avisos/gerar.sh` (cargo-about) gera `app/ui/licencas-de-terceiros.html`
+  (todas as bibliotecas Rust do app + Ignis, model-viewer, Lit, three.js, fontes OFL, NSIS, WebView/WebKitGTK); vai
+  dentro do app (Ajustes → Licenças de terceiros), ao lado do exe (`LICENCAS-DE-TERCEIROS.html`) e no site
+  (`/licencas.html`). O CI gera de novo antes de cada instalador e para se aparecer licença fora da lista aceita.
+- **CI:** os instaladores **não saem mais como artefato do GitHub**; com os segredos `R2_*`, vão para o R2 privado
+  (`compilacoes/<commit>/<sistema>/`, com SHA-256). Workflow novo **"Publicar versão na loja"** (só manual) escreve
+  `atual.json` apontando a loja para um commit. O CI roda os testes da loja (`site`, `npm test`).
+- **Site** (`site/`, Cloudflare Pages com Functions; português e inglês): o que faz, onde foi testada com honestidade
+  (RX 580 e processador provados; **NVIDIA nunca testada**), requisitos, preço (R$ 79 / US$ 15), comprar, baixar o
+  teste, perguntas, termos e privacidade (**rascunho, não é orientação jurídica**), obrigado, minha conta (login por
+  link do Supabase), licenças, gerador do par de chaves no navegador (`/ferramentas/chave-da-loja.html`).
+  Functions: `/api/comprar` (Checkout), `/api/stripe-webhook` (assinatura conferida), `/api/compra` (obrigado: confere
+  na Stripe, grava, devolve a chave), `/api/minhas-compras` (login), `/api/baixar` (R2), `/api/versao`. Tabela
+  `site/supabase/compras.sql` (RLS ligado, sem policy). 7 testes em Node.
+- **Decisão técnica:** preço da Stripe em **USD 15 com currency_options BRL 79** ("manual currency prices"): o
+  Checkout mostra R$ 79 exatos no Brasil e US$ 15 fora; a Adaptive Pricing converteria pelo câmbio. O mesmo
+  instalador serve para o teste e para quem comprou (a chave libera); o download fica no site, não no GitHub.
+- **Contas (28/11):** a Stripe conectada é **"Sterling AI", só modo real** — nada foi criado nela; falta o criador
+  confirmar a conta e reconectar com a sandbox de teste. **R2 desligado** na Cloudflare (o painel pede para ligar).
+  Conector do **Supabase não apareceu** nesta sessão. O conector da Cloudflare (antigo) não publica Pages: o criador
+  liga o repositório no painel (passo 3 do passo a passo).
+- **Falta:** o criador fazer os passos 0–6; eu criar o bucket e o produto/preço de teste quando os conectores
+  deixarem; a compra de teste; o TESTE_DO_CRIADOR 9h e 9i; o "pode" para o modo real. Endereço do site embutido no
+  app: `https://fornalha3d.pages.dev/` (se o nome do projeto mudar, trocar em `acesso.rs`).
+
 ### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
 O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não
 fazer** (o único caminho grátis é a Microsoft Store, que pede conta de desenvolvedor; o criador não quer).

@@ -30,6 +30,9 @@
     "shortDescription": "Fornalha 3D: fábrica de jogos 3D com IA local",
     "longDescription": "Cria o que um jogo 3D precisa usando a placa de vídeo do próprio computador, com modelos que deixam vender o jogo, recibo de licença por asset e uma API e servidor MCP para o Claude Code, o Codex ou qualquer agente.",
     "licenseFile": "../../LICENSE",
+    "resources": {
+      "../ui/licencas-de-terceiros.html": "LICENCAS-DE-TERCEIROS.html"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

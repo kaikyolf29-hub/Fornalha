@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fornalha 3D</title>
+<meta name="description" content="A workbench for making 3D games with AI on your own computer, with a license receipt for every asset and tools for Claude Code and Codex.">
+<link rel="icon" href="/icone.png">
+<link rel="alternate" hreflang="pt-BR" href="/">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<header class="topo"><div class="largura">
+  <img src="/icone.png" alt=""><strong>Fornalha 3D</strong>
+  <nav><a href="#what">What it does</a><a href="#tested">Where it was tested</a><a href="#comprar">Price</a><a href="#faq">FAQ</a><a href="/en/conta.html">My account</a><a href="/" hreflang="pt-BR">Português</a></nav>
+</div></header>
+<main class="largura">
+  <h1>The AI's workbench for making 3D games on your computer</h1>
+  <p class="lead">Fornalha 3D gives Claude Code, Codex or any agent the tools, images and measurements to create
+  characters, props, motion, maps, sound and music for your game, using your own graphics card or processor.
+  Everything it makes gets a <strong>license receipt</strong>.</p>
+  <div class="acoes"><a class="botao quente" href="#comprar">Buy · US$ 15</a><a class="botao" href="#baixar">Download the 14-day trial</a></div>
+  <p class="nota">Early access: the program is still growing. Read below what has been tested and what has not. The app itself is in Brazilian Portuguese for now.</p>
+
+  <h2 id="what">What it does</h2>
+  <div class="grade">
+    <div class="cartao"><h3>3D characters and props</h3><p>Concept image, 3D with skeleton and animations, weapons and props with collision. In Blender, which Fornalha downloads for you.</p></div>
+    <div class="cartao"><h3>Motion, clothing and hair</h3><p>A motion library (walk, run, attack, block…), clothing over the body and hair, with previews to check.</p></div>
+    <div class="cartao"><h3>Maps, sound and music</h3><p>World blockout from the game's areas, sound effects per event, seamless looping music and voice with lip sync.</p></div>
+    <div class="cartao"><h3>Made for AI</h3><p>MCP server and local API (only on your PC, 127.0.0.1) for Claude Code and Codex. You ask; the AI uses the tools.</p></div>
+    <div class="cartao"><h3>Licenses first</h3><p>In a commercial project only models that allow selling the game are used. Every asset has a receipt and the credits report is ready.</p></div>
+    <div class="cartao"><h3>No telemetry</h3><p>Fornalha sends nothing of yours to the internet. It only talks to paid AI services if you turn them on and enter your own key, seeing the price first.</p></div>
+  </div>
+
+  <h2 id="tested">Where it was tested (honestly)</h2>
+  <div class="tabela"><table>
+    <tr><th>Machine</th><th>Status</th></tr>
+    <tr><td>Creator's PC: Windows 11, AMD Ryzen 5 5500, <strong>AMD Radeon RX 580 8 GB</strong>, 16 GB RAM</td><td class="provado">Really used and tested</td></tr>
+    <tr><td>Processor only (no graphics card), Windows and Linux</td><td class="provado">Tested on every change in CI (GitHub machines) and on the creator's PC</td></tr>
+    <tr><td><strong>NVIDIA</strong> cards</td><td class="falta">Never tested on a real NVIDIA card. The code path exists, but we do not promise it works.</td></tr>
+    <tr><td>macOS</td><td class="falta">There is no Mac version.</td></tr>
+  </table></div>
+  <p class="nota">AI 3D generation on the processor is slow (it can take over an hour per object on a PC like the creator's). The trial exists so you can see how it runs on your machine before paying.</p>
+
+  <h2 id="requirements">Requirements</h2>
+  <ul>
+    <li>Windows 10 or 11 (64-bit) or 64-bit Linux (.deb, .rpm or AppImage; built on Ubuntu 22.04).</li>
+    <li>16 GB of RAM recommended.</li>
+    <li>Graphics card optional. Disk space: optional programs and models add up to several GB.</li>
+    <li>Internet only to download the installer, programs and models, when you ask.</li>
+    <li>To use with AI: Claude Code, Codex or another MCP agent (their subscription is separate).</li>
+  </ul>
+
+  <h2 id="comprar">Price</h2>
+  <div class="grade">
+    <div class="cartao">
+      <h3>Early access</h3>
+      <div class="preco">US$ 15</div>
+      <p>outside Brazil · <strong>R$ 79</strong> in Brazil. One-time payment, no subscription.</p>
+      <ul class="nota">
+        <li>New updates are included.</li>
+        <li>No cut of your games: what you make is yours to sell.</li>
+        <li>Payment through Stripe.</li>
+      </ul>
+      <form method="post" action="/api/comprar"><input type="hidden" name="idioma" value="en"><button class="botao quente" type="submit">Buy</button></form>
+    </div>
+    <div class="cartao" id="baixar">
+      <h3>Trial</h3>
+      <div class="preco">14 days</div>
+      <p>Everything unlocked. Afterwards Fornalha asks for the key to keep generating; your projects stay open.</p>
+      <div id="baixar-area"><p class="nota">Loading…</p></div>
+      <p class="nota">The installer is not digitally signed: Windows SmartScreen and some browsers may warn. Click “More info” → “Run anyway”. Check the SHA-256 if you like.</p>
+    </div>
+  </div>
+
+  <h2 id="faq">FAQ</h2>
+  <details><summary>How do I activate after buying?</summary><p>The key appears on the page right after payment and in <a href="/en/conta.html">My account</a> (sign in with the purchase e-mail). In Fornalha: Ajustes (Settings) → Ativar → paste the key. It is checked on your PC, offline.</p></details>
+  <details><summary>Can I sell the game I make?</summary><p>Yes. No revenue share. In a project marked commercial, Fornalha only uses models whose license allows selling, and keeps a receipt for every asset.</p></details>
+  <details><summary>Is the code open source?</summary><p>The code is public on GitHub to read, but all rights are reserved (not an open license). The ready installer, the key and updates are for buyers.</p></details>
+  <details><summary>How do I get updates?</summary><p>In Fornalha, Ajustes → “Procurar atualização” opens this site. Sign in to My account and download the new version. Fornalha never checks the internet by itself.</p></details>
+  <details><summary>Does it work on my NVIDIA card?</summary><p>We don't know yet: it was never tested on a real NVIDIA card. Use the 14-day trial to find out.</p></details>
+  <details><summary>Refunds?</summary><p>Write to us with the purchase e-mail within 7 days. See the <a href="/en/terms.html">terms</a>.</p></details>
+
+  <h2 id="apoiar">Support</h2>
+  <p>Want to help beyond buying? Support will be through GitHub Sponsors as soon as GitHub approves the creator's account.</p>
+</main>
+<footer><div class="largura">
+  <a href="/en/terms.html">Terms of use</a><a href="/en/privacy.html">Privacy</a><a href="/licencas.html">Third-party licenses</a><a href="https://github.com/kaikyolf29-hub/Fornalha">Code on GitHub</a>
+  <p>Fornalha 3D · all rights reserved. This site uses no trackers or advertising cookies.</p>
+</div></footer>
+<script src="/site.js"></script>
+</body>
+</html>

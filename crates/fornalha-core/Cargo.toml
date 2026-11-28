@@ -21,6 +21,8 @@ dirs.workspace = true
 base64.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 png = "0.18"
+# chave de ativação da Fase 5: só conferir a assinatura, aqui no PC (sem internet)
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

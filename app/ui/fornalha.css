@@ -596,3 +596,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 .item.aceite small b { font-weight: 640; color: var(--texto); }
 .item.aceite.aceita { border-left: 3px solid color-mix(in srgb, var(--latao) 70%, transparent); padding-left: 10px; }
 .versao-rodape { display: block; margin-top: 4px; font-size: 11px; color: var(--ferro-fraco); }
+
+/* fim da versão de teste (Fase 5) */
+.visualizador.acesso-fim { width: min(560px, 92vw); height: auto; }
+.acesso-fim p { margin: 12px 0; line-height: 1.5; }
+#acesso-chave { width: 100%; margin-top: 8px; font-family: var(--mono, monospace); font-size: 12px; }

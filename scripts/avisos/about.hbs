@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licenças de terceiros · Fornalha 3D</title>
+<style>
+  :root { --fundo: #f6f1e7; --texto: #2a2420; --fraco: #6b5f55; --borda: #d9cdb8; --caixa: #fffaf1; }
+  @media (prefers-color-scheme: dark) { :root { --fundo: #1b1714; --texto: #eee3d3; --fraco: #a99a88; --borda: #3a322b; --caixa: #231e1a; } }
+  body { background: var(--fundo); color: var(--texto); font: 15px/1.55 system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 8px; } h2 { margin-top: 40px; font-size: 20px; } h3 { font-size: 16px; margin: 28px 0 6px; }
+  p, li { color: var(--texto); } small, .fraco { color: var(--fraco); }
+  ul.usados { columns: 2; padding-left: 18px; font-size: 13px; } @media (max-width: 640px) { ul.usados { columns: 1; } }
+  pre { background: var(--caixa); border: 1px solid var(--borda); border-radius: 6px; padding: 12px; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>Licenças de terceiros</h1>
+<p>A Fornalha 3D é um programa com <strong>todos os direitos reservados</strong>. Ela é feita com bibliotecas
+de código aberto de outras pessoas, que permitem o uso comercial desde que estes avisos acompanhem o programa.
+Esta página vai dentro do instalador e também fica no site. Ela foi gerada a partir da lista real de
+bibliotecas compiladas no programa (cargo-about).</p>
+<p class="fraco">Os programas e modelos que a Fornalha baixa só quando você pede (Blender, Godot, Erethea, ComfyUI,
+modelos de IA, pacotes de conteúdo) não vão dentro do instalador; as licenças deles aparecem na própria janela
+(estação Licenças) antes de baixar.</p>
+
+<h2>Partes que não são bibliotecas Rust</h2>
+<ul>
+  <li><strong>Ignis</strong>: detecção da placa, reconhecimento do sistema Linux, estilo dos botões da janela e a casca do aplicativo. Licença MIT, Copyright (c) 2026 Os autores do Ignis (texto da MIT abaixo).</li>
+  <li><strong>&lt;model-viewer&gt; 4.0.0</strong> (Google LLC): visualizador 3D da janela. Apache License 2.0 (texto abaixo). Inclui <strong>Lit</strong> (Copyright 2017 Google LLC, BSD-3-Clause) e <strong>three.js</strong> (MIT).</li>
+  <li><strong>three.js r170</strong>: Copyright © 2010-2024 three.js authors, licença MIT.</li>
+  <li><strong>Fontes Archivo</strong> (The Archivo Project Authors) e <strong>Cormorant Garamond</strong> (The Cormorant Project Authors): SIL Open Font License 1.1.</li>
+  <li><strong>Tauri e WebView</strong>: no Windows a janela usa o Microsoft Edge WebView2 já instalado no sistema; no Linux, o WebKitGTK do sistema (no AppImage, as bibliotecas GTK/WebKitGTK vão junto e são LGPL: o código-fonte delas está nas páginas oficiais dos projetos GNOME/WebKit).</li>
+  <li><strong>Instalador do Windows</strong>: feito com o NSIS (licença zlib).</li>
+</ul>
+
+<h2>Bibliotecas Rust compiladas no programa</h2>
+<p>Resumo por licença:</p>
+<ul>
+{{#each overview}}
+  <li><a href="#{{id}}">{{name}}</a> ({{count}})</li>
+{{/each}}
+</ul>
+{{#each licenses}}
+<h3 id="{{id}}">{{name}}</h3>
+<p class="fraco">Usada por:</p>
+<ul class="usados">
+{{#each used_by}}
+  <li>{{crate.name}} {{crate.version}}</li>
+{{/each}}
+</ul>
+<pre>{{text}}</pre>
+{{/each}}
+
+<h2>Textos das partes que não são Rust</h2>
+<h3>Lit (BSD-3-Clause)</h3>
+<pre>Copyright 2017 Google LLC
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
+<h3>three.js (MIT)</h3>
+<pre>@@THREE@@</pre>
+<h3>Ignis (MIT)</h3>
+<pre>@@IGNIS@@</pre>
+<h3>Archivo (SIL Open Font License 1.1)</h3>
+<pre>@@OFL_ARCHIVO@@</pre>
+<h3>Cormorant Garamond (SIL Open Font License 1.1)</h3>
+<pre>@@OFL_CORMORANT@@</pre>
+</body>
+</html>

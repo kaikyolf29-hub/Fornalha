@@ -113,6 +113,7 @@ async function api(method, path, body) {
   if (status >= 400) {
     const e = new Error((corpo && corpo.erro && (corpo.erro.mensagem || corpo.erro)) || ("Erro " + status));
     e.codigo = corpo && corpo.erro && corpo.erro.codigo;
+    if (e.codigo === "teste_acabou") mostrarFimDoTeste(e.message);
     throw e;
   }
   return corpo;
@@ -1281,6 +1282,7 @@ function pintarAjustes() {
   $("noite-inicio").value = n.inicio_hora; $("noite-fim").value = n.fim_hora;
   $("processador").value = info.processador || "inteiro";
   $("versao").textContent = `Fornalha ${info.versao} · ${textoDaCompilacao()} · ${info.exe}`;
+  pintarAcesso(info.acesso); carregarAcesso();
 }
 $("estilo-janela").addEventListener("change", async (e) => {
   try { await api("POST", "/janela/ajustes", { estilo_janela: e.target.value }); if (window.montarBotoesJanela) window.montarBotoesJanela(e.target.value); } catch (err) { mensagem(err.message, "erro"); }
@@ -1299,6 +1301,49 @@ $("ajuste-escolher-pasta").addEventListener("click", async () => {
   try { await api("POST", "/janela/ajustes", { pasta_projetos: p }); $("novo-pasta").value = p; pintarAjustes(); mensagem("Pasta salva."); } catch (err) { mensagem(err.message, "erro"); }
 });
 $("abrir-registros").addEventListener("click", () => abrirPasta("registros"));
+$("abrir-licencas-terceiros").addEventListener("click", () => { const q = $("licencas-terceiros-quadro"); if (!q.src) q.src = "licencas-de-terceiros.html"; $("licencas-terceiros").showModal(); });
+$("licencas-terceiros-fechar").addEventListener("click", () => $("licencas-terceiros").close());
+
+// ---------- Acesso: versão de teste, chave, atualização e apoio (Fase 5) ----------
+// a Fornalha não fala com o site: os botões só abrem o navegador
+function abrirLink(url) { tauri ? tauri.invoke("abrir_link", { url }).catch((x) => mensagem(String(x), "erro")) : window.open(url); }
+let acesso = null;
+function pintarAcesso(a) {
+  acesso = a || acesso;
+  if (!acesso) return;
+  const t = $("acesso-texto");
+  if (acesso.estado === "ativada") {
+    t.textContent = `Ativada ✓ — compra ${acesso.compra || ""}${acesso.email ? " · " + acesso.email : ""}${acesso.data_da_compra ? " · " + acesso.data_da_compra : ""}. Acesso antecipado: as atualizações novas estão incluídas.`;
+    $("acesso-comprar").hidden = true;
+    $("acesso-ativar").textContent = "Trocar a chave";
+  } else if (acesso.estado === "teste") {
+    t.textContent = `Versão de teste: ${acesso.dias_restantes === 1 ? "falta 1 dia" : "faltam " + acesso.dias_restantes + " dias"} de ${acesso.dias_de_teste}, com tudo liberado. Depois, as ferramentas que geram pedem a chave.`;
+    $("acesso-comprar").hidden = false;
+  } else {
+    t.textContent = "A versão de teste acabou. Compre ou cole a sua chave abaixo para continuar gerando; seus projetos continuam abertos.";
+    $("acesso-comprar").hidden = false;
+  }
+  if (!acesso.chave_publica_embutida && acesso.estado !== "ativada") t.textContent += " (Esta compilação não tem a chave pública da loja: a ativação só funciona no instalador do site.)";
+}
+function mostrarFimDoTeste(texto) {
+  $("acesso-fim-texto").textContent = texto;
+  if (!$("acesso-fim").open) $("acesso-fim").showModal();
+}
+$("acesso-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.pages.dev/#comprar"));
+$("acesso-fim-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.pages.dev/#comprar"));
+$("acesso-atualizacao").addEventListener("click", () => abrirLink((acesso && acesso.atualizacao) || "https://fornalha3d.pages.dev/conta.html"));
+$("acesso-apoiar").addEventListener("click", () => abrirLink((acesso && acesso.apoiar) || "https://fornalha3d.pages.dev/#apoiar"));
+$("acesso-fim-fechar").addEventListener("click", () => $("acesso-fim").close());
+$("acesso-fim-ativar").addEventListener("click", () => { $("acesso-fim").close(); irPara("ajustes"); setTimeout(() => $("acesso-chave").focus(), 50); });
+$("acesso-ativar").addEventListener("click", async () => {
+  const chave = $("acesso-chave").value.trim();
+  if (!chave) { mensagem("Cole a chave (começa com FORNALHA-) e clique em Ativar.", "erro"); return; }
+  const b = $("acesso-ativar"); b.disabled = true; b.textContent = "Conferindo…";
+  try { pintarAcesso(await api("POST", "/janela/acesso", { chave })); $("acesso-chave").value = ""; mensagem("Fornalha 3D ativada. Obrigado pela compra!"); }
+  catch (err) { mensagem(err.message, "erro"); }
+  finally { b.disabled = false; if (!acesso || acesso.estado !== "ativada") b.textContent = "Ativar"; else b.textContent = "Trocar a chave"; }
+});
+async function carregarAcesso() { try { pintarAcesso(await api("GET", "/janela/acesso")); } catch (_) { /* fora do app: sem situação */ } }
 
 // ---------- começo ----------
 irPara("projeto");

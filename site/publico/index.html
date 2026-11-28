@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fornalha 3D</title>
+<meta name="description" content="Bancada de criação de jogos 3D com IA no seu próprio computador, com recibo de licença por asset e ferramentas para o Claude Code e o Codex.">
+<link rel="icon" href="/icone.png">
+<link rel="alternate" hreflang="en" href="/en/">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<header class="topo"><div class="largura">
+  <img src="/icone.png" alt=""><strong>Fornalha 3D</strong>
+  <nav><a href="#o-que-faz">O que faz</a><a href="#testado">Onde foi testada</a><a href="#comprar">Preço</a><a href="#perguntas">Perguntas</a><a href="/conta.html">Minha conta</a><a href="/en/" hreflang="en">English</a></nav>
+</div></header>
+<main class="largura">
+  <h1>A bancada da IA para fazer jogos 3D no seu computador</h1>
+  <p class="lead">A Fornalha 3D dá ao Claude Code, ao Codex ou a qualquer agente as ferramentas, as imagens e as medidas
+  para criar personagens, objetos, movimento, mapa, som e música para o seu jogo, usando a placa de vídeo ou o
+  processador do seu PC. Tudo o que sai ganha um <strong>recibo de licença</strong>.</p>
+  <div class="acoes"><a class="botao quente" href="#comprar">Comprar · R$ 79</a><a class="botao" href="#baixar">Baixar a versão de teste (14 dias)</a></div>
+  <p class="nota">Acesso antecipado: o programa ainda está crescendo. Leia abaixo o que já foi testado e o que não foi.</p>
+
+  <h2 id="o-que-faz">O que ela faz</h2>
+  <div class="grade">
+    <div class="cartao"><h3>Personagens e objetos em 3D</h3><p>Conceito em imagem, 3D com esqueleto e animações, armas e objetos com colisão. No Blender, que a Fornalha baixa para você.</p></div>
+    <div class="cartao"><h3>Movimento, roupa e cabelo</h3><p>Biblioteca de movimentos (andar, correr, atacar, defender…), roupa por cima do corpo e cabelo, com prévias para conferir.</p></div>
+    <div class="cartao"><h3>Mapa, som e música</h3><p>Blockout do mundo pelas áreas do jogo, efeitos por evento, música em laço sem emenda e dublagem com boca.</p></div>
+    <div class="cartao"><h3>Feita para a IA</h3><p>Servidor MCP e API local (só no seu PC, 127.0.0.1) para o Claude Code e o Codex. Você pede em português; a IA usa as ferramentas.</p></div>
+    <div class="cartao"><h3>Licença em primeiro lugar</h3><p>Num projeto comercial, só entram modelos que deixam vender o jogo. Cada asset tem recibo e o relatório de créditos sai pronto.</p></div>
+    <div class="cartao"><h3>Sem telemetria</h3><p>A Fornalha não manda nada seu para a internet. Só fala com serviços pagos de IA se você ligar e puser a sua chave, vendo o preço antes.</p></div>
+  </div>
+  <p class="nota">A Fornalha não traz jogo, mapa ou monstro pronto: ela dá ferramentas. A engine principal do criador é a Erethea; a Fornalha também monta e testa na Godot.</p>
+
+  <h2 id="testado">Onde foi testada (com honestidade)</h2>
+  <div class="tabela"><table>
+    <tr><th>Máquina</th><th>Situação</th></tr>
+    <tr><td>PC do criador: Windows 11, AMD Ryzen 5 5500, <strong>AMD Radeon RX 580 8 GB</strong>, 16 GB de RAM</td><td class="provado">Usada e testada de verdade</td></tr>
+    <tr><td>Só o processador (sem placa de vídeo), Windows e Linux</td><td class="provado">Testado a cada mudança no CI (máquinas do GitHub) e no PC do criador</td></tr>
+    <tr><td>Placas <strong>NVIDIA</strong></td><td class="falta">Nunca testada numa placa NVIDIA de verdade. O caminho existe no código, mas não prometemos que funciona.</td></tr>
+    <tr><td>macOS</td><td class="falta">Não há versão para Mac.</td></tr>
+  </table></div>
+  <p class="nota">Gerar 3D pela IA no processador é lento (pode levar mais de uma hora por objeto num PC como o do criador). A versão de teste existe para você ver como fica na sua máquina antes de pagar.</p>
+
+  <h2 id="requisitos">Requisitos</h2>
+  <ul>
+    <li>Windows 10 ou 11 (64 bits) ou Linux 64 bits (.deb, .rpm ou AppImage; feito em Ubuntu 22.04).</li>
+    <li>16 GB de RAM recomendados (com menos, as gerações grandes podem não caber).</li>
+    <li>Placa de vídeo opcional. Espaço em disco: os programas e modelos opcionais somam vários GB.</li>
+    <li>Internet só para baixar o instalador, os programas (Blender, motor de imagem) e os modelos, quando você pede.</li>
+    <li>Para usar com IA: o Claude Code, o Codex ou outro agente com MCP (assinatura deles à parte).</li>
+  </ul>
+
+  <h2 id="comprar">Preço</h2>
+  <div class="grade">
+    <div class="cartao">
+      <h3>Acesso antecipado</h3>
+      <div class="preco">R$ 79</div>
+      <p>no Brasil · <strong>US$ 15</strong> fora do Brasil. Pagamento único, sem assinatura.</p>
+      <ul class="nota">
+        <li>As atualizações novas estão incluídas.</li>
+        <li>Sem porcentagem sobre os seus jogos: o que você fizer é seu e você pode vender.</li>
+        <li>Pagamento pela Stripe; ela mostra a moeda do seu país.</li>
+      </ul>
+      <form method="post" action="/api/comprar"><input type="hidden" name="idioma" value="pt"><button class="botao quente" type="submit">Comprar</button></form>
+    </div>
+    <div class="cartao" id="baixar">
+      <h3>Versão de teste</h3>
+      <div class="preco">14 dias</div>
+      <p>Com tudo liberado. Depois, a Fornalha pede a chave para continuar gerando; seus projetos continuam abertos.</p>
+      <div id="baixar-area"><p class="nota">Carregando…</p></div>
+      <p class="nota">O instalador não tem assinatura digital: o Windows (SmartScreen) e alguns navegadores podem avisar. Clique em “Mais informações” → “Executar assim mesmo”. Confira o SHA-256 se quiser.</p>
+    </div>
+  </div>
+
+  <h2 id="perguntas">Perguntas comuns</h2>
+  <details><summary>Como ativo depois de comprar?</summary><p>A chave aparece na página logo depois do pagamento e em <a href="/conta.html">Minha conta</a> (entre com o e-mail da compra). Na Fornalha: Ajustes → Ativar → cole a chave. A conferência é feita no seu PC, sem internet.</p></details>
+  <details><summary>Preciso pagar a IA à parte?</summary><p>A Fornalha funciona com os modelos gratuitos no seu PC. O Claude Code, o Codex e as APIs pagas de geração (opcionais) são cobrados por eles, não pela Fornalha.</p></details>
+  <details><summary>Posso vender o jogo que eu fizer?</summary><p>Sim. Não há porcentagem. Num projeto marcado como comercial, a Fornalha só usa modelos com licença que permite vender, e guarda o recibo de cada asset.</p></details>
+  <details><summary>O código é aberto?</summary><p>O código está público no GitHub para leitura, mas com todos os direitos reservados (não é licença aberta). Quem compila sozinho pode usar; o instalador pronto, a chave e as atualizações são para quem compra.</p></details>
+  <details><summary>Como recebo atualizações?</summary><p>Na Fornalha, Ajustes → “Procurar atualização” abre este site. Entre em Minha conta e baixe a versão nova. A Fornalha não procura nada sozinha na internet.</p></details>
+  <details><summary>Funciona na minha placa NVIDIA?</summary><p>Não sabemos ainda: nunca foi testada numa NVIDIA de verdade. Use os 14 dias de teste para ver.</p></details>
+  <details><summary>E se eu trocar de computador?</summary><p>A chave é sua: ative no computador novo. Em Ajustes dá para tirar a chave de um PC.</p></details>
+  <details><summary>Reembolso?</summary><p>Escreva para nós com o e-mail da compra em até 7 dias (direito de arrependimento no Brasil). Veja os <a href="/termos.html">termos</a>.</p></details>
+
+  <h2 id="apoiar">Apoiar</h2>
+  <p>Quer ajudar além da compra? O apoio vai ser pelo GitHub Sponsors, assim que o GitHub aprovar a conta do criador. Enquanto isso, comprar e contar para alguém já ajuda muito.</p>
+</main>
+<footer><div class="largura">
+  <a href="/termos.html">Termos de uso</a><a href="/privacidade.html">Privacidade</a><a href="/licencas.html">Licenças de terceiros</a><a href="https://github.com/kaikyolf29-hub/Fornalha">Código no GitHub</a>
+  <p>Fornalha 3D · todos os direitos reservados. Este site não usa rastreadores nem cookies de propaganda.</p>
+</div></footer>
+<script src="/site.js"></script>
+</body>
+</html>

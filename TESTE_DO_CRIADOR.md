@@ -235,6 +235,19 @@ Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a 
 8. **Humano realista sem memória:** se o Blender cair por memória, **Esperado:** o aviso diz "o humano realista
    NÃO saiu (…)" — não entrega a Forja simples calado.
 
+## 9i. Venda: versão de teste, chave e licenças (novo em 28/11, Fase 5)
+- [ ] Ajustes mostra no alto "Versão de teste: faltam 14 dias de 14" (instalação nova) e os botões Comprar,
+      Ativar, Procurar atualização e Apoiar. Comprar, Procurar atualização e Apoiar **só abrem o navegador** no site.
+- [ ] Ativar com uma chave errada (ex.: "FORNALHA-abc") diz "Esta chave não é válida" na hora.
+- [ ] Com a compra de teste (docs/VENDA_PASSO_A_PASSO.md, passo 8): colar a chave → "Ativada ✓" com o e-mail;
+      fechar e abrir a Fornalha → continua ativada.
+- [ ] Ajustes → Licenças de terceiros → Ver abre a lista; o arquivo LICENCAS-DE-TERCEIROS.html está na pasta do
+      programa (%LOCALAPPDATA%\Fornalha).
+- [ ] (Opcional, para ver o fim do teste sem esperar 14 dias) feche a Fornalha, abra
+      %APPDATA%\fornalha\acesso.json no Bloco de Notas e troque o número de "primeiro_uso" por um menor em 1300000
+      (≈ 15 dias); faça o mesmo no arquivo %LOCALAPPDATA%\fornalha\.fornalha-inicio. Abra: gerar um conceito mostra
+      "A versão de teste acabou" com Comprar e Ativar; abrir projetos e a galeria continua livre.
+
 ## 10. Leve em repouso
 Feche a janela, espere 1 minuto e veja no Gerenciador de Tarefas a memória do `fornalha.exe`.
 Meta de referência (a do Ignis): perto de 60 MB e processador perto de 0%. Me diga o número.

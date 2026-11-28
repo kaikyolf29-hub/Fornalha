@@ -675,6 +675,8 @@ fn nivel_arg(n: Option<&str>) -> Resultado<Option<Nivel>> {
 
 /// Atende uma ferramenta.
 pub async fn chamar(f: &Fornalha, nome: &str, a: Value, quem: &str) -> Resultado<Value> {
+    // versão de teste: depois dos 14 dias sem chave, só as ferramentas que geram param (Fase 5)
+    crate::acesso::conferir_liberado(&f.paths, nome)?;
     match nome {
         "get_status" => {
             let ignis = f.estado_ignis().await;

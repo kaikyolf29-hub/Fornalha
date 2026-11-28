@@ -306,6 +306,17 @@
     <!-- ===== Ajustes ===== -->
     <section id="est-ajustes" class="estacao" hidden>
       <h1>Ajustes</h1>
+      <section class="painel lista" id="acesso-painel">
+        <div class="item"><div><strong>Fornalha 3D</strong><small id="acesso-texto">…</small></div>
+          <button class="botao quente" id="acesso-comprar">Comprar</button></div>
+        <div class="item" id="acesso-linha-ativar"><div style="flex:1"><strong>Ativar</strong><small>Cole a chave que chegou no e-mail e na página da compra (começa com FORNALHA-). A conferência é feita aqui no computador, sem internet.</small>
+          <textarea id="acesso-chave" rows="2" spellcheck="false" placeholder="FORNALHA-..."></textarea></div>
+          <button class="botao" id="acesso-ativar">Ativar</button></div>
+        <div class="item"><div><strong>Atualizações</strong><small>A Fornalha não procura nada na internet sozinha. Este botão abre o site no navegador: quem comprou entra com o e-mail e baixa a versão nova.</small></div>
+          <button class="botao" id="acesso-atualizacao">Procurar atualização</button></div>
+        <div class="item"><div><strong>Apoiar</strong><small>Quer ajudar além da compra? O apoio é pelo GitHub Sponsors (abre no navegador).</small></div>
+          <button class="botao leve" id="acesso-apoiar">Apoiar</button></div>
+      </section>
       <section class="painel lista">
         <div class="item"><div><strong>Visual</strong><small>Forja (escuro), pergaminho (claro) ou preto e branco. Automático segue o sistema.</small></div>
           <select id="tema"><option value="auto">Automático</option><option value="escuro">Forja (escuro)</option><option value="claro">Pergaminho (claro)</option><option value="pb">Preto e branco</option></select></div>
@@ -316,6 +327,7 @@
         <div class="item"><div><strong>Uso do processador</strong><small>O trabalho pesado (3D pela IA no processador, Blender) roda sempre em prioridade baixa: o que você estiver usando vem primeiro. Com "metade", ele usa só metade dos núcleos (mais lento, o PC fica leve enquanto você trabalha). Vale para o próximo trabalho; o ComfyUI já aberto pega quando abrir de novo.</small></div>
           <select id="processador"><option value="inteiro">Inteiro (mais rápido)</option><option value="metade">Metade dos núcleos (trabalhando)</option></select></div>
         <div class="item"><div><strong>Pasta dos projetos novos</strong><small class="mono" id="ajuste-pasta"></small></div><button class="botao" id="ajuste-escolher-pasta">Trocar</button></div>
+        <div class="item"><div><strong>Licenças de terceiros</strong><small>As bibliotecas de código aberto que vão dentro da Fornalha e os avisos delas (também em LICENCAS-DE-TERCEIROS.html, na pasta do programa).</small></div><button class="botao" id="abrir-licencas-terceiros">Ver</button></div>
         <div class="item"><div><strong>Registros</strong><small>Arquivos de diagnóstico da Fornalha.</small></div><button class="botao" id="abrir-registros">Abrir a pasta</button></div>
       </section>
       <p class="nota" id="versao"></p>
@@ -333,6 +345,16 @@
 <dialog id="vis-imagem" class="visualizador">
     <div class="vis-topo"><strong id="vis-imagem-nome"></strong><button class="botao" id="vis-imagem-fechar">Fechar</button></div>
     <img id="vis-imagem-img" class="vis-imagem" alt="">
+  </dialog>
+<dialog id="licencas-terceiros" class="visualizador">
+    <div class="vis-topo"><strong>Licenças de terceiros</strong><button class="botao" id="licencas-terceiros-fechar">Fechar</button></div>
+    <iframe id="licencas-terceiros-quadro" title="Licenças de terceiros" style="width:100%;height:calc(100% - 52px);border:0;background:#fff;border-radius:6px"></iframe>
+  </dialog>
+<dialog id="acesso-fim" class="visualizador acesso-fim">
+    <div class="vis-topo"><strong>A versão de teste acabou</strong><button class="botao" id="acesso-fim-fechar">Fechar</button></div>
+    <p id="acesso-fim-texto"></p>
+    <p class="nota">Seus projetos continuam abertos e são seus: dá para abrir, ver a galeria e levar para a engine. Só as ferramentas que geram (conceito, 3D, movimento, som, mapa…) pedem a chave.</p>
+    <div class="lado"><button class="botao quente" id="acesso-fim-comprar">Comprar</button><button class="botao" id="acesso-fim-ativar">Ativar (colar a chave)</button></div>
   </dialog>
 <script src="app.js"></script>
   <script type="module" src="estudio.js"></script>

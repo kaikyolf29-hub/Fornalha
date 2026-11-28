@@ -195,6 +195,7 @@ mod nucleo {
             "estilo_janela": cfg.estilo_janela.unwrap_or_else(|| "auto".into()),
             "estudio": cfg.estudio,
             "grupos_de_aceite": f.catalogo.grupos_de_aceite,
+            "acesso": fornalha_core::acesso::situacao(&f.paths),
         }))
     }
 
@@ -402,6 +403,24 @@ mod nucleo {
         }
     }
 
+    /// Versão de teste e chave de ativação: só a pessoa ativa, pela janela (a chave é conferida aqui, sem internet).
+    async fn acesso(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
+        let paths = &c.fornalha.paths;
+        let r = if v.get("desativar").and_then(|d| d.as_bool()) == Some(true) {
+            fornalha_core::acesso::desativar(paths)
+        } else {
+            fornalha_core::acesso::ativar(paths, v.get("chave").and_then(|k| k.as_str()).unwrap_or(""))
+        };
+        match r {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
+    async fn ver_acesso(State(c): State<Canal>) -> Json<Value> {
+        Json(fornalha_core::acesso::situacao(&c.fornalha.paths))
+    }
+
     async fn ver_pedido_ia(State(c): State<Canal>) -> Json<Value> {
         Json(c.fornalha.conversa_ia().ver())
     }
@@ -432,6 +451,7 @@ mod nucleo {
                     .route("/janela/cerebro", post(cerebro_api))
                     .route("/janela/pedir-ia", post(pedir_ia).get(ver_pedido_ia))
                     .route("/janela/comfyui", post(comfyui))
+                    .route("/janela/acesso", post(acesso).get(ver_acesso))
                     .with_state(canal),
             )
             .layer(middleware::from_fn_with_state(senha, checar_senha));
@@ -601,6 +621,8 @@ mod janela {
             "https://www.blender.org/download/",
             "https://godotengine.org/",
             "https://github.com/kaikyolf29-hub/",
+            // loja (comprar, procurar atualização, apoiar): só abre o navegador, a Fornalha não fala com o site
+            fornalha_core::acesso::SITE,
         ];
         if !permitido.iter().any(|p| url.starts_with(p)) {
             return Err("link não permitido".into());

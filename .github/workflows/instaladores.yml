@@ -1,9 +1,10 @@
 name: Instaladores
 
-# Gera os instaladores a cada push (versões de teste, guardadas 90 dias em
-# Actions), instala cada um como a pessoa faria e testa o app instalado.
-# GERAR NÃO É PUBLICAR: nada vai para Releases (a venda e a atualização
-# privada são da Fase 5).
+# Gera os instaladores a cada push, instala cada um como a pessoa faria e testa o app instalado.
+# Fase 5 (venda): o instalador NÃO sai mais como artefato do GitHub (num repositório público qualquer conta
+# logada baixa artefato). Ele vai para o bucket R2 PRIVADO da loja, em compilacoes/<commit>/, só quando os
+# segredos R2_* existem. GERAR NÃO É PUBLICAR: a loja só entrega uma compilação depois que o criador roda o
+# workflow "Publicar versão na loja" com o commit escolhido.
 
 on:
   push:
@@ -20,6 +21,14 @@ env:
   # a janela mostra a data e o código da compilação (a pessoa vê se atualizou)
   FORNALHA_COMPILACAO: ${{ github.sha }}
   FORNALHA_DATA_COMPILACAO: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
+  # chave PÚBLICA da loja (variável do repositório, não segredo): o app confere a chave de ativação com ela
+  FORNALHA_CHAVE_PUBLICA: ${{ vars.FORNALHA_CHAVE_PUBLICA }}
+  # envio para o R2 privado (segredos postos pelo criador em Settings → Secrets and variables → Actions)
+  R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2_BUCKET: ${{ vars.R2_BUCKET || 'fornalha-instaladores' }}
 
 jobs:
   windows:
@@ -34,15 +43,20 @@ jobs:
         with:
           node-version: 22
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Avisos de licença das bibliotecas (vão dentro do instalador)
+        shell: bash
+        run: ./scripts/avisos/gerar.sh
       - name: Gerar instalador
         working-directory: app/src-tauri
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles nsis
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fornalha-windows
-          path: target/release/bundle/nsis/*.exe
-          retention-days: 90
+      - name: Enviar o instalador para o R2 privado da loja (não vai para o GitHub)
+        if: env.AWS_ACCESS_KEY_ID != ''
+        shell: bash
+        run: ./scripts/loja/enviar-r2.sh windows target/release/bundle/nsis/*-setup.exe
 
       - name: Instalar sem perguntar (por usuário, sem administrador)
         shell: pwsh
@@ -122,6 +136,12 @@ jobs:
         timeout-minutes: 30
         run: ./scripts/apt-instalar.sh libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev file rpm xvfb xdotool imagemagick dbus-x11
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Avisos de licença das bibliotecas (vão dentro do instalador)
+        shell: bash
+        run: ./scripts/avisos/gerar.sh
       - name: Gerar .deb, .rpm e AppImage
         working-directory: app/src-tauri
         env:
@@ -129,14 +149,12 @@ jobs:
           NO_STRIP: "true"
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles deb,rpm,appimage
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fornalha-linux
-          path: |
-            target/release/bundle/deb/*.deb
-            target/release/bundle/rpm/*.rpm
-            target/release/bundle/appimage/*.AppImage
-          retention-days: 90
+      - name: Enviar os instaladores para o R2 privado da loja (não vão para o GitHub)
+        if: env.AWS_ACCESS_KEY_ID != ''
+        run: |
+          ./scripts/loja/enviar-r2.sh deb target/release/bundle/deb/*.deb
+          ./scripts/loja/enviar-r2.sh rpm target/release/bundle/rpm/*.rpm
+          ./scripts/loja/enviar-r2.sh appimage target/release/bundle/appimage/*.AppImage
 
       - name: Instalar o .deb e testar o MCP pelo executável instalado
         run: |

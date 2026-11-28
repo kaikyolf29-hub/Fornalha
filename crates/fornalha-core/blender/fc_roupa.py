@@ -504,6 +504,51 @@ def _frente_do_corpo(a, z, ossos=TRONCO, folga=0.0):
 
 
 
+def _cor_da_bota(det):
+    """Bota de couro escuro: a cor de detalhe clara (bege, creme) deixava a bota da cor da pele e a
+    personagem parecia descalça (teste noturno de 28/11)."""
+    h = (det or "").lstrip("#")
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        return "#3a2618"
+    return det if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.32 else "#3a2618"
+
+
+def _bico_de_bota(a):
+    """Dá volume de bota no pé: cada ponto abaixo do tornozelo fica a pelo menos um raio da linha
+    calcanhar → ponta (some o desenho dos dedos) e a sola fica reta no chão."""
+    def preparo(obj):
+        mw = a.h.arm.matrix_world
+        eixos = []
+        for lado in ("l", "r"):
+            pe = a.h.arm.data.bones.get(f"foot_{lado}")
+            ponta = a.h.arm.data.bones.get(f"ball_{lado}")
+            if pe is None or ponta is None:
+                continue
+            eixos.append((mw @ pe.head_local, mw @ ponta.tail_local))
+        if not eixos:
+            return
+        tornozelo = min(e[0].z for e in eixos)
+        inv = obj.matrix_world.inverted()
+        for v in obj.data.vertices:
+            co = obj.matrix_world @ v.co
+            if co.z > tornozelo + 0.02:
+                continue
+            ini, fim = min(eixos, key=lambda e: abs(co.x - e[0].x))
+            eixo = fim - ini
+            t = max(0.0, min(1.0, (co - ini).dot(eixo) / max(eixo.length_squared, 1e-9)))
+            perto = ini + eixo * t
+            radial = co - perto
+            # perto da ponta o raio afina (bico arredondado), no peito do pé fica cheio
+            raio = 0.05 - 0.012 * t
+            if 1e-6 < radial.length < raio:
+                co = perto + radial.normalized() * raio
+            co.z = max(co.z, 0.004)
+            v.co = inv @ co
+    return preparo
+
+
 def _mat(nome, tipo, tom=None, escala=None, rugosidade_extra=0.0):
     return fc_pbr.material(nome, tipo, tom, escala, rugosidade_extra=rugosidade_extra)
 
@@ -712,12 +757,14 @@ def vestir(h, prefixo, estilo, cores, capa=True, pano=False, sujo=False):
                 filtro=lambda co: co[2] > corte, grupos_extra=["helper-skirt"] if saia else (),
                 filtro_extra=lambda co: co[2] > corte, suavizar=10 if sujo else 0)
         a.casca("calcas", PERNAS, 0.005, 0.003, _mat(f"{prefixo}_calcas", "tecido", sec))
-        # alisada: sem isso a casca copia os dedos e a bota parece pé descalço
-        a.casca("botas", PES + ["calf_l", "calf_r"], 0.012, 0.005, _mat(f"{prefixo}_botas", "couro", det), filtro=lambda co: co[2] < chao_joelho - 0.12,
-                suavizar=12)
+        # alisada e com bico: sem isso a casca copia os dedos e a bota parece pé descalço; couro escuro
+        a.casca("botas", PES + ["calf_l", "calf_r"], 0.012, 0.005, _mat(f"{prefixo}_botas", "couro", _cor_da_bota(det)),
+                filtro=lambda co: co[2] < chao_joelho - 0.12, suavizar=12, preparo=_bico_de_bota(a))
         a.casca("cinto", TRONCO, 0.02, 0.008, _mat(f"{prefixo}_cinto", "couro_escuro"), filtro=lambda co: abs(co[2] - (cintura - 0.02)) < 0.03, cobrir=0)
         if estilo == "mercenario":
-            a.casca("couraca", ["spine_02", "spine_03"], 0.016, 0.006, _mat(f"{prefixo}_couraca", "couro", "#5a3a22"), limiar=0.6)
+            # couro fervido é rígido: mais folga e bem alisada, para não desenhar o corpo por baixo
+            a.casca("couraca", ["spine_02", "spine_03"], 0.022, 0.007, _mat(f"{prefixo}_couraca", "couro", "#5a3a22"), limiar=0.6,
+                    suavizar=24)
     if a.pano:
         # nível de qualidade: cada peça de pano ganha textura única com lama na barra, dobras e bainha
         import fc_pano

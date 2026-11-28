@@ -92,9 +92,12 @@ que depende do PC está em "falta provar"):
   máquina** (pela placa e pela RAM: no PC do criador, Qualidade) e "Usar o recomendado".
 - **Falta provar no PC do criador:** o vigia do 1º passo e a conferência de memória no Windows; a Erethea
   abrindo pelo botão; a galeria abrindo áudio/vídeo/3D; o sinal da janela; o Teste Bruto rápido com a
-  estimativa; o `run_blender_code` no Windows. **Ainda não feito:** botas da roupa "mercenário" feminina
-  (saem bege e com forma de pé); escolher o modelo bf16 do TRELLIS.2 se o CI do ritmo mostrar que o int8 sem
-  VNNI é o problema.
+  estimativa; o `run_blender_code` no Windows. **Ainda não feito:** escolher o modelo bf16 do TRELLIS.2 se o
+  CI do ritmo mostrar que o int8 sem VNNI é o problema.
+- **Roupa "mercenário" feminina** (a Lyra do teste): a bota saía na cor de detalhe (bege) e copiava os dedos —
+  parecia descalça. Agora é couro escuro (a cor de detalhe só vale se já for escura) com bico arredondado e
+  sola reta; a couraça de couro ficou rígida e lisa (mais folga e alisada), sem desenhar o corpo. Conferido
+  aqui na prévia e na folha (frente, lado e costas).
 
 ### Rodada da noite (27/11): uso do processador, cérebro por API (Claude e Gemini), regras do corpo
 - **Uso do processador (Ajustes):** todo trabalho pesado (Blender, modelos de placa, ComfyUI do 3D no

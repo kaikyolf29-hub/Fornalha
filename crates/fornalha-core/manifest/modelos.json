@@ -880,15 +880,21 @@
   "grupos_de_aceite": {
     "tencent-hunyuan": {
       "nome": "Licença comunitária da Tencent (Hunyuan)",
-      "texto": "Uso comercial permitido, com regras de território (a licença não vale na União Europeia, no Reino Unido e na Coreia do Sul) e de número de usuários. Leia a licença antes de aceitar. Sem aceite, a Fornalha usa as alternativas: a biblioteca de animações e, no 3D, o TRELLIS.2 (quando a textura sem o nvdiffrast ficar pronta, na Fase 1)."
+      "texto": "Uso comercial permitido, com regras de território (a licença não vale na União Europeia, no Reino Unido e na Coreia do Sul) e de número de usuários. Leia a licença antes de aceitar. Sem aceite, a Fornalha usa as alternativas: a biblioteca de animações e, no 3D, o TRELLIS.2 (quando a textura sem o nvdiffrast ficar pronta, na Fase 1).",
+      "libera": "As animações geradas por texto (HY-Motion) e o 3D do Hunyuan, na placa NVIDIA.",
+      "url": "https://github.com/Tencent-Hunyuan/HY-Motion-1.0"
     },
     "adobe-mixamo": {
       "nome": "Animações do Mixamo (Adobe)",
-      "texto": "As animações do Mixamo são da Adobe. Você baixa com a sua conta Adobe em mixamo.com e a Fornalha só usa os arquivos que você trouxer, sem redistribuir. Confira os termos da Adobe (FAQ do Mixamo e termos gerais) sobre uso em jogo comercial antes de aceitar: a Fornalha não confere por você. Sem aceite, use o banco do Quaternius (CC0), do ACCAD (CC BY 3.0) e do 100STYLE (CC BY 4.0)."
+      "texto": "As animações do Mixamo são da Adobe. Você baixa com a sua conta Adobe em mixamo.com e a Fornalha só usa os arquivos que você trouxer, sem redistribuir. Confira os termos da Adobe (FAQ do Mixamo e termos gerais) sobre uso em jogo comercial antes de aceitar: a Fornalha não confere por você. Sem aceite, use o banco do Quaternius (CC0), do ACCAD (CC BY 3.0) e do 100STYLE (CC BY 4.0).",
+      "libera": "Usar no jogo as animações do Mixamo que você baixar com a sua conta Adobe.",
+      "url": "https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html"
     },
     "meta-dinov3": {
       "nome": "Licença do DINOv3 (Meta) — 3D pela IA",
-      "texto": "O 3D pela IA (TRELLIS.2, MIT) usa o codificador de imagem DINOv3 da Meta. A licença permite usar, copiar, distribuir e vender o que for feito, inclusive em jogo comercial; proíbe uso militar, de armas reais e espionagem, e o uso por quem está sob sanções comerciais (EUA, ONU, UE, Reino Unido). Leia em ai.meta.com/resources/models-and-libraries/dinov3-license antes de aceitar. Sem aceite, o personagem sai pelo humano da Fornalha (Blender)."
+      "texto": "O 3D pela IA (TRELLIS.2, MIT) usa o codificador de imagem DINOv3 da Meta. A licença permite usar, copiar, distribuir e vender o que for feito, inclusive em jogo comercial; proíbe uso militar, de armas reais e espionagem, e o uso por quem está sob sanções comerciais (EUA, ONU, UE, Reino Unido). Leia em ai.meta.com/resources/models-and-libraries/dinov3-license antes de aceitar. Sem aceite, o personagem sai pelo humano da Fornalha (Blender).",
+      "libera": "O 3D pela IA (TRELLIS.2): a imagem de conceito vira malha com textura, no processador ou na placa.",
+      "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
     }
   }
 }

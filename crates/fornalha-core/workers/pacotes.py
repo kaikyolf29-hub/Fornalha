@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -42,10 +43,38 @@ def log(pasta, texto):
         f.write(linha + "\n")
 
 
+PASTA_DO_ANDAMENTO = [None]
+
+
+def _copiar_com_andamento(r, destino, url):
+    """Copia a resposta para `destino` gravando andamento.json (baixado, total, nome) a cada segundo:
+    a janela mostra a porcentagem, os MB e a velocidade (pedido do criador, 28/11)."""
+    total = r.headers.get("Content-Length")
+    total = int(total) if total and total.isdigit() else None
+    nome = os.path.basename(urllib.parse.urlparse(url).path) or url
+    feito, ultimo = 0, 0.0
+    arq = os.path.join(PASTA_DO_ANDAMENTO[0], "andamento.json") if PASTA_DO_ANDAMENTO[0] else None
+    while True:
+        bloco = r.read(1 << 20)
+        if not bloco:
+            break
+        destino.write(bloco)
+        feito += len(bloco)
+        if arq and time.time() - ultimo >= 1.0:
+            ultimo = time.time()
+            with open(arq, "w", encoding="utf-8") as f:
+                json.dump({"arquivo": nome, "baixado": feito, "total": total, "agora": ultimo}, f)
+    if arq:
+        with open(arq, "w", encoding="utf-8") as f:
+            json.dump({"arquivo": nome, "baixado": feito, "total": total or feito, "agora": time.time()}, f)
+
+
 def baixar(url):
     req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
     with urllib.request.urlopen(req, timeout=600) as r:
-        return r.read()
+        buf = io.BytesIO()
+        _copiar_com_andamento(r, buf, url)
+        return buf.getvalue()
 
 
 def extrair(dados, destino, filtro):
@@ -148,7 +177,7 @@ def estilos_100(pasta):
     tmp = os.path.join(pasta, "100STYLE.zip.parcial")
     req = urllib.request.Request(ESTILOS_100, headers={"User-Agent": AGENTE})
     with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 20)
+        _copiar_com_andamento(r, f, ESTILOS_100)
     n = 0
     with zipfile.ZipFile(tmp) as z:
         for info in z.infolist():
@@ -176,6 +205,7 @@ def main():
         sys.exit(2)
     pacote, pasta = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(pasta, exist_ok=True)
+    PASTA_DO_ANDAMENTO[0] = pasta
     try:
         info = PACOTES[pacote](pasta)
         info.update({"pacote": pacote, "instalado_em": time.strftime("%Y-%m-%dT%H:%M:%S")})

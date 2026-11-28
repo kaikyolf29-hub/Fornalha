@@ -723,6 +723,7 @@ pub async fn chamar(f: &Fornalha, nome: &str, a: Value, quem: &str) -> Resultado
                 "cerebro_api": crate::cerebro_api::estado(&f.paths),
                 "modelos_de_placa": crate::workers::estado(&f.paths),
                 "pacotes": crate::pacotes::estado(&f.paths),
+                "python": crate::workers::estado_python(&f.paths).await,
             }))
         }
         "create_project" => {

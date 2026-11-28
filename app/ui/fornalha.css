@@ -580,3 +580,19 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 .nivel-cartao p { margin: 0; font-size: 13px; line-height: 1.45; }
 .nivel-cartao .botao { justify-self: start; font-size: 12px; padding: 4px 10px; }
 .item.recomendado { border: 1px solid color-mix(in srgb, var(--latao) 55%, var(--rebite)); border-radius: var(--raio-painel); padding: 10px 12px; }
+
+/* ===== Linhas de instalação (Máquina): estado, andamento e erro na própria linha ===== */
+.linha-instalacao strong + .selo { margin-left: 6px; vertical-align: 1px; }
+.linha-instalacao small { display: block; }
+.barra-andamento { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--rebite) 70%, transparent); overflow: hidden; margin: 7px 0 3px; max-width: 420px; }
+.barra-andamento i { display: block; height: 100%; background: linear-gradient(90deg, var(--cobre, #b0592c), var(--latao)); transition: width 0.6s ease; }
+.barra-andamento i.sem-total { animation: andando 1.4s linear infinite; background: repeating-linear-gradient(90deg, var(--latao) 0 18px, transparent 18px 36px); }
+@keyframes andando { from { background-position: 0 0; } to { background-position: 36px 0; } }
+.erro-linha { color: var(--erro, #b23a2a); font-weight: 560; }
+.botao.discreto { background: transparent; border-color: transparent; color: var(--ferro); font-size: 12px; padding: 4px 8px; }
+.botao.discreto:hover { color: var(--texto); border-color: var(--rebite); }
+
+/* ===== Aceite de licenças (Licenças) ===== */
+.item.aceite small b { font-weight: 640; color: var(--texto); }
+.item.aceite.aceita { border-left: 3px solid color-mix(in srgb, var(--latao) 70%, transparent); padding-left: 10px; }
+.versao-rodape { display: block; margin-top: 4px; font-size: 11px; color: var(--ferro-fraco); }

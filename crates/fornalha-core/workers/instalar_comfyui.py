@@ -88,6 +88,13 @@ class Instalador:
         self.log.write(linha + "\n")
         self.log.flush()
 
+    def andamento(self, nome, baixado, total):
+        try:
+            with open(os.path.join(self.pasta, "andamento.json"), "w", encoding="utf-8") as f:
+                json.dump({"arquivo": nome, "baixado": baixado, "total": total, "agora": time.time()}, f)
+        except OSError:
+            pass
+
     def rodar(self, cmd, cwd=None):
         self.etapa("$ " + " ".join(cmd))
         p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -127,17 +134,22 @@ class Instalador:
             try:
                 with urllib.request.urlopen(pedido, timeout=120) as r, open(parte, "wb") as f:
                     total = int(r.headers.get("Content-Length") or 0)
-                    feito, ultimo = 0, 0.0
+                    feito, ultimo, ultimo_andamento = 0, 0.0, 0.0
                     while True:
                         bloco = r.read(1 << 20)
                         if not bloco:
                             break
                         f.write(bloco)
                         feito += len(bloco)
+                        if time.time() - ultimo_andamento >= 1.0:
+                            # a janela lê e mostra a porcentagem, os MB e a velocidade (pedido de 28/11)
+                            ultimo_andamento = time.time()
+                            self.andamento(nome, feito, total or None)
                         if time.time() - ultimo > 10:
                             ultimo = time.time()
                             pct = f"{100 * feito / total:.0f}%" if total else f"{feito >> 20} MB"
                             self.etapa(f"  {nome}: {pct}")
+                    self.andamento(nome, feito, total or feito)
                 os.replace(parte, destino)
                 return destino
             except Exception as e:  # rede instável: tenta de novo

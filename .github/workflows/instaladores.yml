@@ -17,6 +17,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   TAURI_CLI: "@tauri-apps/cli@2"
+  # a janela mostra a data e o código da compilação (a pessoa vê se atualizou)
+  FORNALHA_COMPILACAO: ${{ github.sha }}
+  FORNALHA_DATA_COMPILACAO: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
 
 jobs:
   windows:

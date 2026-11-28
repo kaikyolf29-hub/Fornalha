@@ -580,8 +580,19 @@ fn estado_em(p: &std::path::Path) -> Value {
         .take(6)
         .rev()
         .collect();
-    json!({"instalado": instalacao_em(&p).is_some(), "instalando": p.join("instalando").is_file(), "pasta": p, "log": log,
-           "instalacao": instalacao_em(&p)})
+    let instalando = p.join("instalando").is_file();
+    // o download em curso (arquivo, baixado, total), para a janela mostrar %, MB e velocidade
+    let andamento: Value = if instalando {
+        std::fs::read(p.join("andamento.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    // terminou sem instalar: a última linha do registro diz o motivo
+    let erro = (!instalando && instalacao_em(&p).is_none())
+        .then(|| log.iter().rev().find(|l| l.contains("ERRO") || l.contains("falhou")).cloned())
+        .flatten();
+    json!({"instalado": instalacao_em(&p).is_some(), "instalando": instalando, "pasta": p, "log": log,
+           "instalacao": instalacao_em(&p), "andamento": andamento, "erro": erro})
 }
 
 async fn comando_de_instalacao(

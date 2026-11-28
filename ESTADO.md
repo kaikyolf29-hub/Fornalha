@@ -36,11 +36,29 @@ Só melhorar o que a pessoa vê; o que já funciona fica como está.
   "Tentar de novo".
 - **Licenças mais intuitivas:** um botão claro de aceitar (e de desfazer) no lugar da caixinha; o que cada
   aceite libera, dito na hora.
-- **Instalador definitivo de um clique, assinado:** o Controle Inteligente de Aplicativos do Windows 11
+- **(Decidido em 28/11: sem assinatura.)** **Instalador definitivo de um clique, assinado:** o Controle Inteligente de Aplicativos do Windows 11
   bloqueou o instalador sem assinatura (o criador desligou a proteção para testar) e o navegador Brave
   avisou como malicioso. Assinatura digital (Fase 5) na Fornalha e na Erethea — mandar o mesmo pedido à Erethea.
 - **Versão visível na janela:** todo instalador sai como 0.1.0, e o reinstalador só diz "Já instalado". Mostrar
   na janela (Ajustes e rodapé) a versão com a data e o código da compilação, para a pessoa saber se atualizou.
+
+### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
+O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não
+fazer** (o único caminho grátis é a Microsoft Store, que pede conta de desenvolvedor; o criador não quer).
+Feito (testes verdes no Linux e checagem de tipos para Windows; falta o CI e o criador ver no PC):
+- **Linhas de instalação (Máquina)**: programas, Python, pacotes, motor de imagem, 3D pela IA e modelos de
+  placa têm o mesmo desenho — "Instalado ✓" (sem o "Baixar de novo"), "Começando…" na hora do clique,
+  "Baixando…" com **barra, %, MB, velocidade e quanto falta**, a última linha do registro, "Não deu certo"
+  com o motivo e **"Tentar de novo"** na própria linha, e "Falta um passo antes" com o botão desabilitado, o
+  motivo e o atalho (Ir para Licenças, Ir para Programas, Instalar o Python). Os downloads dos pacotes e do
+  instalador do motor/3D gravam `andamento.json` (baixado, total, arquivo) para isso.
+- **Python**: linha própria em Programas, com **"Instalar o Python 3.12"** (winget, só para o usuário, em
+  segundo plano) no Windows; a Fornalha acha o Python novo **sem reiniciar** (lê o PATH gravado no registro e
+  as pastas padrão do python.org/winget). A janela sabe antes do clique se falta o Python.
+- **Licenças**: no lugar da caixinha, "Li e aceito" / "Aceita ✓" + "Desfazer o aceite", com **o que cada
+  aceite libera** e o link "Ler a licença" (campos `libera` e `url` nos grupos de aceite do manifesto).
+- **Versão visível**: Ajustes e o rodapé da coluna mostram "compilada em <data> às <hora> (<código>)" (o CI
+  dos instaladores passa o commit e a data na compilação).
 
 ### Rodada da tarde (28/11): o que o teste noturno achou para a Fornalha, e os pedidos novos do criador
 Os relatórios do teste noturno (PC do criador: Ryzen 5 5500, RX 580 8 GB, 16 GB de RAM, Erethea 1.0.3) vieram

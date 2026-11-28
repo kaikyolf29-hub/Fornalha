@@ -116,8 +116,20 @@ pub fn estado(paths: &Paths) -> Value {
         .into_iter()
         .map(|p| {
             let dir = pasta(paths, p);
-            json!({"id": p.id(), "nome": p.nome(), "tamanho": p.tamanho(), "instalado": info(paths, p).is_some(),
-                   "baixando": dir.join("baixando").is_file(), "log": final_do_log(&dir.join("pacote.log"))})
+            let baixando = dir.join("baixando").is_file();
+            let instalado = info(paths, p).is_some();
+            let log = final_do_log(&dir.join("pacote.log"));
+            // parou com erro: a última linha do registro diz o motivo (a janela mostra e oferece "Tentar de novo")
+            let erro = (!baixando && !instalado)
+                .then(|| log.last().filter(|l| l.contains("ERRO")).map(|l| l.split("ERRO:").last().unwrap_or(l).trim().to_string()))
+                .flatten();
+            let andamento: Value = if baixando {
+                std::fs::read(dir.join("andamento.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            };
+            json!({"id": p.id(), "nome": p.nome(), "tamanho": p.tamanho(), "instalado": instalado,
+                   "baixando": baixando, "log": log, "erro": erro, "andamento": andamento})
         })
         .collect::<Vec<_>>())
 }
@@ -147,6 +159,7 @@ pub async fn baixar(paths: &Paths, p: Pacote) -> Resultado<Value> {
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("pacote_falhou", format!("Não consegui começar o download: {e}")))?;
     std::fs::write(destino.join("baixando"), crate::util::agora_iso()).ok();
+    let _ = std::fs::remove_file(destino.join("andamento.json"));
     let marca = destino.join("baixando");
     tokio::spawn(async move {
         let _ = filho.wait().await;

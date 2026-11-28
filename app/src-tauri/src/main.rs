@@ -174,6 +174,8 @@ mod nucleo {
         Json(json!({
             "app": APP_NAME,
             "versao": APP_VERSION,
+            "compilacao": fornalha_core::consts::COMPILACAO.chars().take(7).collect::<String>(),
+            "data_compilacao": fornalha_core::consts::DATA_DA_COMPILACAO,
             "fase": fornalha_core::consts::FASE,
             "exe": exe,
             "porta": porta,
@@ -322,6 +324,14 @@ mod nucleo {
     }
 
     /// Baixar um pacote de conteúdo CC0: só a pessoa, pela janela (fala com sites de fora).
+    /// Instalar o Python 3.12 pelo winget (só para o usuário): só a pessoa, pelo botão da janela.
+    async fn instalar_python(State(c): State<Canal>) -> Response {
+        match fornalha_core::workers::instalar_python(&c.fornalha.paths).await {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
     async fn baixar_pacote(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
         use fornalha_core::pacotes::{self, Pacote};
         let Some(p) = v["id"].as_str().and_then(Pacote::de_id) else {
@@ -416,6 +426,7 @@ mod nucleo {
                     .route("/janela/ajustes", post(definir_ajustes))
                     .route("/janela/modelo-de-placa", post(modelo_de_placa))
                     .route("/janela/pacote", post(baixar_pacote))
+                    .route("/janela/python", post(instalar_python))
                     .route("/janela/programa", post(baixar_programa))
                     .route("/janela/api", post(api_paga))
                     .route("/janela/cerebro", post(cerebro_api))

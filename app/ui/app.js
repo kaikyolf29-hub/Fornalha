@@ -279,7 +279,7 @@ function pintarColuna() {
     ${linha(ig.conectado, "Ignis", ig.conectado ? (partesIgnis.length ? partesIgnis.join(", ") : "aberto, sem modelos preparados") : "fechado: sem cérebro, imagem e voz")}
     ${linha(prog.blender && prog.blender.achado, "Blender", prog.blender && prog.blender.achado ? prog.blender.versao || "achado" : "não encontrado")}
     ${engines}`);
-  if (estado) pinta($("rodape"), `<strong>Pronta para agentes</strong><span class="mono">${esc(estado.endereco_mcp.replace("http://", ""))}</span>`);
+  if (estado) pinta($("rodape"), `<strong>Pronta para agentes</strong><span class="mono">${esc(estado.endereco_mcp.replace("http://", ""))}</span><span class="versao-rodape">${esc("Fornalha " + ((info && info.versao) || "") + " · " + textoDaCompilacao())}</span>`);
 }
 
 // ---------- Projeto ----------
@@ -814,8 +814,16 @@ async function pintarLicencas() {
   const pode = !!info;
   pinta($("estudio"), `<div class="item"><div><strong>Receita anual do estúdio (US$)</strong><small>Algumas licenças são grátis só até um teto de receita.</small></div>
       <input type="number" min="0" step="1000" id="receita" style="width:160px" value="${est.receita_anual_usd ?? ""}" placeholder="não informada" ${pode ? "" : "disabled"}></div>
-    ${Object.entries(grupos).map(([id, g]) => `<div class="item"><div><strong>${esc(g.nome)}</strong><small>${esc(g.texto)}</small></div>
-      <label class="chave"><input type="checkbox" data-aceite="${esc(id)}" ${est.licencas_aceitas.includes(id) ? "checked" : ""} ${pode ? "" : "disabled"}><span>Aceito</span></label></div>`).join("")}`);
+    ${Object.entries(grupos).map(([id, g]) => {
+      const aceita = est.licencas_aceitas.includes(id);
+      // um botão claro (não uma caixinha): o que o aceite libera, o link para ler e como desfazer
+      return `<div class="item aceite ${aceita ? "aceita" : ""}"><div><strong>${esc(g.nome)}</strong> ${aceita ? `<span class="selo venda">Aceita ✓</span>` : `<span class="selo">Não aceita</span>`}
+        ${g.libera ? `<small><b>Libera:</b> ${esc(g.libera)}</small>` : ""}<small>${esc(g.texto)}</small>
+        ${g.url ? `<small><a href="#" data-link="${esc(g.url)}">Ler a licença</a></small>` : ""}</div>
+        <div class="lado">${aceita
+          ? `<button class="botao discreto" data-aceite="${esc(id)}" data-valor="nao" ${pode ? "" : "disabled"}>Desfazer o aceite</button>`
+          : `<button class="botao quente" data-aceite="${esc(id)}" data-valor="sim" ${pode ? "" : "disabled"}>Li e aceito</button>`}</div></div>`;
+    }).join("")}`);
   const filtro = $("filtro-funcao");
   if (filtro.options.length === 1) for (const f of modelos.funcoes) filtro.add(new Option(f.nome, f.id));
   pintarCatalogo();
@@ -834,19 +842,108 @@ function pintarCatalogo() {
   }).join(""));
 }
 $("filtro-funcao").addEventListener("change", pintarCatalogo);
-$("estudio").addEventListener("change", async (e) => {
-  if (!e.target.matches("#receita, [data-aceite]")) return;
+async function salvarEstudio(aceitas, aviso) {
   const receita = $("receita").value.trim();
-  const aceitas = [...document.querySelectorAll("[data-aceite]")].filter((c) => c.checked).map((c) => c.dataset.aceite);
-  try { await api("POST", "/janela/estudio", { receita_anual_usd: receita === "" ? null : Math.max(0, Math.floor(Number(receita))), licencas_aceitas: aceitas }); mensagem("Decisões do estúdio salvas."); carregar("licencas"); }
+  try { await api("POST", "/janela/estudio", { receita_anual_usd: receita === "" ? null : Math.max(0, Math.floor(Number(receita))), licencas_aceitas: aceitas }); mensagem(aviso); carregar("licencas"); }
   catch (err) { mensagem(err.message, "erro"); }
+}
+const aceitasAgora = () => [...((info && info.estudio && info.estudio.licencas_aceitas) || [])];
+$("estudio").addEventListener("change", (e) => {
+  if (e.target.matches("#receita")) salvarEstudio(aceitasAgora(), "Receita do estúdio salva.");
+});
+$("estudio").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-aceite]");
+  if (!b) return;
+  const id = b.dataset.aceite, sim = b.dataset.valor === "sim";
+  const lista = aceitasAgora().filter((x) => x !== id);
+  if (sim) lista.push(id);
+  b.disabled = true;
+  salvarEstudio(lista, sim ? "Licença aceita: o que ela libera já pode ser usado (em Máquina, o que dependia dela fica disponível)." : "Aceite desfeito: a Fornalha volta a usar as alternativas.");
 });
 $("exportar-creditos").addEventListener("click", async () => {
   try { const r = await ferramenta("export_credits"); mensagem(`Créditos salvos em ${r.arquivo}.`); } catch (err) { mensagem(err.message, "erro"); }
 });
 
 // ---------- Máquina ----------
-let vigiaProgramas = null;
+// "compilada em 28/11/2026 às 15:01 (f6a31a0)": a pessoa vê se a Fornalha atualizou
+function textoDaCompilacao() {
+  if (!info || !info.compilacao || info.compilacao === "local") return "compilação local";
+  const d = info.data_compilacao ? new Date(info.data_compilacao) : null;
+  const quando = d && !isNaN(d) ? ` em ${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "";
+  return `compilada${quando} (${info.compilacao})`;
+}
+// ---------- linhas de instalação: o que está acontecendo aparece na própria linha (pedido de 28/11) ----------
+// começou, andamento (%, MB, velocidade, quanto falta), erro com o motivo e "Tentar de novo", "Instalado ✓",
+// ou o passo que falta antes (com o botão desabilitado e o motivo)
+const naLinha = {}; // id → { comecou } logo depois do clique, ou { erro } se o clique falhou
+const ritmoDaLinha = {}; // id → { bytes, t, vel } para a velocidade
+let vigiaMaquina = null;
+function tamanhoEmBytes(txt) {
+  const m = /([\d.,]+)\s*(GB|MB)/i.exec(txt || "");
+  if (!m) return null;
+  return parseFloat(m[1].replace(",", ".")) * (m[2].toUpperCase() === "GB" ? 1073741824 : 1048576);
+}
+function fmtBytes(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1).replace(".", ",") + " GB" : Math.max(0, Math.round(b / 1048576)) + " MB"; }
+function textoDoAndamento(id, baixado, total) {
+  const agora = Date.now(), r = ritmoDaLinha[id];
+  let vel = r ? r.vel : 0;
+  if (r && baixado > r.bytes && agora - r.t > 800) vel = (baixado - r.bytes) / ((agora - r.t) / 1000);
+  if (!r || (baixado !== r.bytes && agora - r.t > 800)) ritmoDaLinha[id] = { bytes: baixado, t: agora, vel };
+  const pct = total ? Math.min(99, Math.floor((100 * baixado) / total)) : null;
+  const partes = [];
+  if (pct !== null) partes.push(pct + "%");
+  partes.push(total ? `${fmtBytes(baixado)} de ${fmtBytes(total)}` : fmtBytes(baixado));
+  if (vel > 0) {
+    partes.push(fmtBytes(vel) + "/s");
+    if (total) { const seg = (total - baixado) / vel; partes.push("faltam " + (seg > 90 ? Math.round(seg / 60) + " min" : Math.max(1, Math.round(seg)) + " s")); }
+  }
+  return { pct, texto: partes.join(" · ") };
+}
+function linhaInstalavel(l) {
+  const local = naLinha[l.id] || {};
+  const comecando = !!local.comecou && !l.trabalhando && !l.pronto && Date.now() - local.comecou < 90000;
+  if (l.trabalhando || l.pronto) delete naLinha[l.id];
+  const erro = (!l.trabalhando && !comecando && (local.erro || l.erro)) || "";
+  const botao = (rotulo, desabilitado) => l.botao.startsWith("data-link")
+    ? `<a href="#" class="botao" ${l.botao}>${esc(rotulo)}</a>`
+    : `<button class="botao quente" ${l.botao}${desabilitado ? " disabled" : ""}>${esc(rotulo)}</button>`;
+  let selo, detalhe = "", acao = "";
+  if (l.pronto && !l.trabalhando) {
+    selo = `<span class="selo venda">Instalado ✓</span>`;
+    detalhe = l.detalhePronto ? `<small class="mono">${esc(l.detalhePronto)}</small>` : "";
+    acao = l.acaoPronto || "";
+  } else if (l.trabalhando || comecando) {
+    const a = l.andamento && l.andamento.baixado ? textoDoAndamento(l.id, l.andamento.baixado, l.andamento.total) : null;
+    selo = `<span class="selo cobre">${comecando ? "Começando…" : esc(l.rotuloTrabalhando || "Baixando…")}</span>`;
+    detalhe = (a ? `<div class="barra-andamento"><i style="width:${a.pct === null ? 100 : a.pct}%"${a.pct === null ? ' class="sem-total"' : ""}></i></div><small>${esc(a.texto)}${l.andamento.arquivo ? " — " + esc(l.andamento.arquivo) : ""}</small>` : "")
+      + (l.ultima ? `<small class="mono">${esc(l.ultima)}</small>` : comecando ? `<small>Pode continuar usando a Fornalha; o andamento aparece aqui.</small>` : "");
+  } else if (erro) {
+    selo = `<span class="selo erro">Não deu certo</span>`;
+    detalhe = `<small class="erro-linha">${esc(erro)}</small>` + (l.falta ? `<small>${esc(l.falta)}</small>` : "");
+    acao = (l.faltaAcao || "") + botao("Tentar de novo", !!l.falta);
+  } else if (l.falta) {
+    selo = `<span class="selo">Falta um passo antes</span>`;
+    detalhe = `<small>${esc(l.falta)}</small>`;
+    acao = (l.faltaAcao || "") + botao(l.rotulo, true);
+  } else {
+    selo = `<span class="selo">Não instalado</span>`;
+    acao = botao(l.rotulo, false);
+  }
+  return `<div class="item linha-instalacao"><div><strong>${esc(l.nome)}</strong> ${selo}${l.sub ? `<small>${esc(l.sub)}</small>` : ""}${detalhe}</div>
+    <div class="lado">${acao}${l.extra || ""}</div></div>`;
+}
+// o clique marca "Começando…" na hora; se a Fornalha recusar, o motivo fica na linha (não só num aviso que some)
+async function acaoDaLinha(id, fazer) {
+  naLinha[id] = { comecou: Date.now() };
+  carregar("maquina");
+  try { await fazer(); } catch (err) { naLinha[id] = { erro: err.message }; }
+  carregar("maquina");
+}
+function vigiarMaquina() {
+  clearTimeout(vigiaMaquina);
+  const ocupado = document.querySelector("#est-maquina .linha-instalacao .selo.cobre");
+  if (ocupado) vigiaMaquina = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 2500);
+}
 async function pintarMaquina() {
   const [det, niveis] = await Promise.all([ferramenta("detect_gpu"), ferramenta("list_quality_levels")]);
   const s = det.sugestao, a = s.aceleradores;
@@ -859,23 +956,37 @@ async function pintarMaquina() {
     ${(s.avisos || []).map((x) => `<p class="nota">${esc(x)}</p>`).join("")}`);
   const prog = (estado && estado.programas) || {};
   const baixando = (estado && estado.downloads_de_programas) || {};
-  pinta($("programas"), ["blender", "godot", "erethea"].map((id) => {
+  // cada programa: a Fornalha baixa a versão testada (soma conferida); a Erethea, pelo instalador público (Windows)
+  const linhasProg = ["blender", "erethea", "godot"].map((id) => {
     const p = prog[id] || {}, d = baixando[id];
-    const situacao = d && d.baixando ? `Baixando ${d.versao}… ${d.mb ? d.mb + " MB" : ""}`
-      : p.achado ? p.caminho : d && d.ultima && d.ultima.includes("ERRO") ? d.ultima : "Não encontrado";
-    // a Fornalha baixa a versão testada de cada um (soma conferida); a Erethea, pelo instalador público (Windows)
-    const baixar = p.achado || (d && d.baixando) ? ""
-      : d ? `<button class="botao" data-baixar-programa="${id}">Baixar ${esc(d.versao)} (${esc(d.tamanho)})</button>`
-      : `<a href="#" data-link="${esc(p.pagina || "")}">Baixar</a>`;
-    return `<div class="item"><div><strong>${esc(p.nome || id)}${p.achado && p.versao ? " " + esc(p.versao) : ""}</strong><small class="mono">${esc(situacao)}</small></div>
-      <div class="lado">${baixar}<button class="botao" data-programa="${id}">Escolher</button></div></div>`;
-  }).join(""));
-  clearTimeout(vigiaProgramas);
-  if (Object.values(baixando).some((d) => d.baixando)) vigiaProgramas = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 3000);
+    const erro = d && !d.baixando && !p.achado && d.ultima && d.ultima.includes("ERRO") ? d.ultima.split("ERRO:").pop().trim() : "";
+    return linhaInstalavel({
+      id: "prog-" + id, nome: p.nome || id, pronto: !!p.achado,
+      detalhePronto: `${p.versao ? p.versao + " — " : ""}${p.caminho || ""}`,
+      acaoPronto: `<button class="botao discreto" data-programa="${id}">Escolher outro</button>`,
+      trabalhando: !!(d && d.baixando), andamento: d && d.baixando ? { baixado: (d.mb || 0) * 1048576, total: tamanhoEmBytes(d.tamanho) } : null,
+      ultima: d && d.baixando ? d.ultima : "", erro,
+      sub: id === "godot" ? "Reserva: a Erethea é a engine de todo projeto." : id === "erethea" ? "A engine do jogo (principal)." : "Gera os personagens, as roupas e os itens.",
+      rotulo: d ? `Baixar ${d.versao} (${d.tamanho})` : "Baixar",
+      botao: d ? `data-baixar-programa="${id}"` : `data-link="${esc(p.pagina || "")}"`,
+      extra: p.achado ? "" : `<button class="botao discreto" data-programa="${id}">Já tenho: escolher</button>`,
+    });
+  });
+  const py = (estado && estado.python) || {};
+  linhasProg.push(linhaInstalavel({
+    id: "python", nome: "Python 3.10+", pronto: !!py.sistema, detalhePronto: py.sistema || "",
+    trabalhando: !!py.instalando, rotuloTrabalhando: "Instalando pelo winget…", ultima: py.instalando ? py.ultima : "",
+    erro: !py.instalando && !py.sistema && py.ultima && py.ultima.includes("ERRO") ? py.ultima : "",
+    sub: "Para instalar o 3D pela IA e o motor de imagem na placa NVIDIA. (Os pacotes usam o Python que vem no Blender.)",
+    rotulo: py.pode_instalar ? "Instalar o Python 3.12" : "Baixar no python.org",
+    botao: py.pode_instalar ? "data-instalar-python" : `data-link="https://www.python.org/downloads/"`,
+  }));
+  pinta($("programas"), linhasProg.join(""));
   pintarModelosDePlaca(a.cuda);
   pintarComfyUI();
   pintarApis();
   pintarPacotes();
+  vigiarMaquina();
   $("nivel-maquina").value = (info && info.nivel_da_maquina) || "auto";
   const emUso = niveis.nivel_em_uso;
   // cada nível explicado, o recomendado desta máquina marcado e o que está em uso
@@ -895,76 +1006,86 @@ async function pintarMaquina() {
   }).join("")}</tr>`).join("");
   pinta($("tabela-niveis"), cab + "<tbody>" + linhas + "</tbody>");
 }
-let vigiaPacotes = null;
 function pintarPacotes() {
   const lista = (estado && estado.pacotes) || [];
-  pinta($("pacotes"), lista.map((p) => {
-    const situacao = p.baixando ? "Baixando…" : p.instalado ? "Instalado" : `Não baixado (${p.tamanho})`;
-    const ultima = p.log && p.log.length ? p.log[p.log.length - 1] : "";
-    return `<div class="item"><div><strong>${esc(p.nome)}</strong><small>${esc(situacao)}</small>${p.baixando && ultima ? `<small class="mono">${esc(ultima)}</small>` : ""}</div>
-      <div class="lado">${p.baixando ? "" : `<button class="botao${p.instalado ? "" : " quente"}" data-pacote="${esc(p.id)}">${p.instalado ? "Baixar de novo" : "Baixar"}</button>`}</div></div>`;
-  }).join(""));
-  clearTimeout(vigiaPacotes);
-  if (lista.some((p) => p.baixando)) vigiaPacotes = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 4000);
+  const py = (estado && estado.python) || {};
+  const blender = ((estado && estado.programas) || {}).blender || {};
+  // os pacotes usam o Python do Blender (ou o do sistema): sem nenhum dos dois, o botão espera
+  const falta = py.para_pacotes === false ? "Baixe o Blender primeiro (em Programas, acima): o Python que vem nele baixa os pacotes." : "";
+  pinta($("pacotes"), lista.map((p) => linhaInstalavel({
+    id: "pac-" + p.id, nome: p.nome, pronto: p.instalado, trabalhando: p.baixando,
+    andamento: p.andamento, ultima: p.baixando && p.log && p.log.length ? p.log[p.log.length - 1] : "", erro: p.erro || "",
+    falta, faltaAcao: falta && !blender.achado ? `<button class="botao quente" data-ir-programas>Ir para Programas</button>` : "",
+    rotulo: `Baixar (${p.tamanho})`, botao: `data-pacote="${esc(p.id)}"`,
+  })).join(""));
 }
 $("pacotes").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-ir-programas]")) { $("programas").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   const b = e.target.closest("[data-pacote]");
   if (!b) return;
-  b.disabled = true;
-  try { await api("POST", "/janela/pacote", { id: b.dataset.pacote }); mensagem("Download começou."); } catch (err) { mensagem(err.message, "erro"); }
-  carregar("maquina");
+  acaoDaLinha("pac-" + b.dataset.pacote, () => api("POST", "/janela/pacote", { id: b.dataset.pacote }));
 });
-let vigiaModelos = null;
 function pintarModelosDePlaca(cuda) {
   const lista = (estado && estado.modelos_de_placa) || [];
   const aceitas = (info && info.estudio && info.estudio.licencas_aceitas) || [];
+  const py = (estado && estado.python) || {};
   pinta($("modelos-placa"), lista.map((m) => {
-    const falta = !cuda ? "Precisa de placa NVIDIA (CUDA)." : m.aceite && !aceitas.includes(m.aceite) ? "Aceite a licença da Tencent em Licenças antes de instalar." : "";
-    const situacao = m.instalando ? "Instalando…" : m.verificado ? (m.sem.includes("nvdiffrast") ? "Pronto e verificado sem o nvdiffrast" : "Pronto e verificado") : m.instalado ? "Instalado, falta verificar" : "Não instalado";
+    const semLicenca = m.aceite && !aceitas.includes(m.aceite);
+    const falta = !cuda ? "Precisa de placa NVIDIA (CUDA)." : semLicenca ? "Aceite a licença do modelo em Licenças antes de instalar."
+      : !py.sistema ? "Precisa do Python 3.10+ (em Programas, acima)." : "";
     const ultima = m.log && m.log.length ? m.log[m.log.length - 1] : "";
-    const botoes = m.instalando ? "" : m.instalado
-      ? `<button class="botao" data-modelo="${esc(m.id)}" data-acao="verificar">Verificar</button>`
-      : `<button class="botao" data-modelo="${esc(m.id)}" data-acao="instalar" ${falta ? "disabled" : ""}>Instalar</button>`;
-    return `<div class="item"><div><strong>${esc(m.nome)}</strong><small>${esc(falta || situacao)}</small>${ultima && (m.instalando || !m.instalado) ? `<small class="mono">${esc(ultima)}</small>` : ""}</div><div class="lado">${botoes}</div></div>`;
+    return linhaInstalavel({
+      id: "mod-" + m.id, nome: m.nome, pronto: m.instalado, trabalhando: m.instalando, ultima: m.instalando ? ultima : "",
+      erro: !m.instalando && !m.instalado && ultima.includes("ERRO") ? ultima : "",
+      detalhePronto: m.verificado ? (m.sem.includes("nvdiffrast") ? "Verificado (sem o nvdiffrast)" : "Verificado com uma geração de teste") : "Falta verificar com uma geração de teste",
+      acaoPronto: m.verificado ? "" : `<button class="botao" data-modelo="${esc(m.id)}" data-acao="verificar">Verificar</button>`,
+      falta, faltaAcao: semLicenca && cuda ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
+      rotulo: "Instalar", botao: `data-modelo="${esc(m.id)}" data-acao="instalar"`, rotuloTrabalhando: "Instalando…",
+    });
   }).join(""));
-  clearTimeout(vigiaModelos);
-  if (lista.some((m) => m.instalando)) vigiaModelos = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 5000);
 }
-let vigiaComfy = null;
 function pintarComfyUI() {
   const c = (estado && estado.comfyui) || {};
   const e = c.estado || {};
   const inst = c.instalacao || {};
   const cam = c.caminho || {};
+  const py = (estado && estado.python) || {};
+  const aceitas = (info && info.estudio && info.estudio.licencas_aceitas) || [];
   const placas = (e.dispositivos || []).map((d) => d.nome).filter(Boolean).join(", ");
   const vk = c.vulkan;
   const placaVk = vk ? (vk.dispositivos || []).map((d) => d.split("\t")[1] || d).join(", ") : "";
-  const situacao = e.conectado ? `Aberto${e.versao ? " (" + e.versao + ")" : ""}${placas ? " — " + placas : ""}`
-    : inst.instalando ? "Instalando…"
-    : vk ? `Motor Vulkan pronto (stable-diffusion.cpp)${placaVk ? " — " + placaVk : ""}`
-    : inst.instalado ? "Instalado (fechado)" : "Não instalado";
+  const pronto = !!(inst.instalado || vk);
+  const comoEsta = e.conectado ? `Aberto${e.versao ? " (" + e.versao + ")" : ""}${placas ? " — " + placas : ""}`
+    : vk ? `Motor Vulkan (stable-diffusion.cpp)${placaVk ? " — " + placaVk : ""}` : "Instalado (fechado: abre sozinho quando precisa)";
   const modelo = c.modelo_de_imagem ? `Imagem: ${c.modelo_de_imagem.id}`
-    : vk ? `Imagem: ${vk.id_do_modelo} (roda na hora de gerar, não fica aberto)`
-    : e.conectado ? "Sem modelo de imagem de licença comercial instalado" : "";
-  const ultima = inst.log && inst.log.length ? inst.log[inst.log.length - 1] : "";
-  // placa sem CUDA nem ROCm (RX 580): o 3D pela IA fica num ComfyUI à parte, no processador
+    : vk ? `Imagem: ${vk.id_do_modelo} (roda na hora de gerar, não fica aberto)` : "";
+  // o motor Vulkan usa o Python do Blender; o ComfyUI cria um ambiente e precisa do Python do sistema
+  const semPython = cam.backend === "vulkan" ? py.para_pacotes === false : !py.sistema;
+  const linhas = [linhaInstalavel({
+    id: "motor", nome: "Motor de imagem", pronto, trabalhando: !!inst.instalando, andamento: inst.andamento,
+    ultima: inst.instalando && inst.log && inst.log.length ? inst.log[inst.log.length - 1] : "", erro: inst.erro || "",
+    sub: cam.backend ? `Nesta máquina: ${cam.backend} — ${cam.motivo || ""}` : "",
+    detalhePronto: [comoEsta, modelo].filter(Boolean).join(" · "),
+    acaoPronto: e.conectado || vk ? "" : `<button class="botao" data-comfy="abrir">Abrir</button>`,
+    falta: semPython ? (cam.backend === "vulkan" ? "Baixe o Blender primeiro (em Programas): o Python dele instala o motor." : "Precisa do Python 3.10+ (em Programas, acima).") : "",
+    rotulo: "Instalar o motor de imagem", botao: `data-comfy="instalar"`, rotuloTrabalhando: "Instalando…",
+  })];
+  // 3D pela IA: na placa NVIDIA/ROCm junto do motor; nas outras (RX 580), num ComfyUI à parte, no processador
   const t3 = c.tres_d_no_processador;
   const tem3d = t3 ? !!t3.instalado : !!(inst.instalacao && (inst.instalacao.modelos || []).some((m) => m.includes("trellis_2")));
-  const botoes = inst.instalando ? "" : (!inst.instalado
-    ? `<button class="botao" data-comfy="instalar">Instalar</button>`
-    : e.conectado || vk ? "" : `<button class="botao" data-comfy="abrir">Abrir</button>`)
-    + (tem3d || (t3 && t3.instalando) ? "" : ` <button class="botao" data-comfy="instalar_3d" title="TRELLIS.2 + DINOv3, ~8,5 GB; precisa do aceite da licença do DINOv3 em Licenças">Instalar o 3D pela IA${t3 ? " (no processador)" : ""}</button>`);
-  const ultima3 = t3 && t3.log && t3.log.length ? t3.log[t3.log.length - 1] : "";
-  pinta($("comfyui"), `<div class="item"><div><strong>${esc(situacao)}</strong>`
-    + `<small>${esc(cam.backend ? "Caminho nesta máquina: " + cam.backend + " — " + (cam.motivo || "") : "")}</small>`
-    + (modelo ? `<small>${esc(modelo)}</small>` : "")
-    + (ultima && (inst.instalando || !inst.instalado) ? `<small class="mono">${esc(ultima)}</small>` : "")
-    + `</div><div class="lado">${botoes}</div></div>`
-    + (t3 ? `<div class="item"><div><strong>3D pela IA no processador: ${t3.instalando ? "instalando…" : t3.instalado ? "instalado" : "não instalado"}</strong>`
-      + `<small>Esta placa não roda o TRELLIS.2 (sem CUDA nem ROCm): ele roda no processador, ao lado do motor de imagem, que continua na placa. Leva de 2 a 4 horas por personagem num processador de 6 núcleos; peça na fila da noite. A qualidade é a mesma da placa, só demora.</small>`
-      + (ultima3 && t3.instalando ? `<small class="mono">${esc(ultima3)}</small>` : "") + `</div></div>` : ""));
-  clearTimeout(vigiaComfy);
-  if (inst.instalando || (t3 && t3.instalando)) vigiaComfy = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 5000);
+  const semDino = !aceitas.includes("meta-dinov3");
+  const falta3d = semDino ? "Aceite a licença do DINOv3 em Licenças (é o modelo que entende a imagem para fazer a malha)."
+    : !py.sistema ? "Precisa do Python 3.10+ (em Programas, acima)." : !pronto && !t3 ? "Instale o motor de imagem primeiro." : "";
+  linhas.push(linhaInstalavel({
+    id: "tresd", nome: "3D pela IA" + (t3 ? " (no processador)" : ""), pronto: tem3d,
+    trabalhando: t3 ? !!t3.instalando : false, andamento: t3 ? t3.andamento : null,
+    ultima: t3 && t3.instalando && t3.log && t3.log.length ? t3.log[t3.log.length - 1] : "", erro: t3 ? t3.erro || "" : "",
+    sub: t3 ? "Esta placa não roda o TRELLIS.2 (sem CUDA nem ROCm): ele roda no processador, ao lado do motor de imagem. Um item leva de 1 a 9 horas, conforme o tamanho; peça à noite. A qualidade é a mesma da placa, só demora." : "TRELLIS.2 + DINOv3, ~8,5 GB.",
+    detalhePronto: "A imagem vira malha com textura", falta: falta3d,
+    faltaAcao: semDino ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
+    rotulo: "Instalar o 3D pela IA (~8,5 GB)", botao: `data-comfy="instalar_3d"`, rotuloTrabalhando: "Instalando…",
+  }));
+  pinta($("comfyui"), linhas.join(""));
 }
 function pintarApis() {
   const lista = (estado && estado.apis_3d) || [];
@@ -990,21 +1111,13 @@ $("apis").addEventListener("change", async (e) => {
 $("comfyui").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-comfy]");
   if (!b) return;
-  b.disabled = true;
-  try {
-    if (b.dataset.comfy === "instalar") {
-      await api("POST", "/janela/comfyui", { acao: "instalar" });
-      mensagem("Instalação do motor de imagem começou (alguns GB). Dá para continuar usando a Fornalha.");
-    } else if (b.dataset.comfy === "instalar_3d") {
-      await api("POST", "/janela/comfyui", { acao: "instalar_3d" });
-      mensagem("Instalação do 3D pela IA começou (~8,5 GB). Depois, o Personagem sai da IA: imagem → malha → esqueleto.");
-    } else {
-      mensagem("Abrindo o ComfyUI…");
-      await api("POST", "/janela/comfyui", { acao: "abrir" });
-      mensagem("ComfyUI aberto.");
-    }
-  } catch (err) { mensagem(err.message, "erro"); }
-  carregar("maquina");
+  const acao = b.dataset.comfy;
+  if (acao === "abrir") {
+    b.disabled = true; b.textContent = "Abrindo…";
+    try { await api("POST", "/janela/comfyui", { acao }); } catch (err) { naLinha.motor = { erro: err.message }; }
+    return carregar("maquina");
+  }
+  acaoDaLinha(acao === "instalar" ? "motor" : "tresd", () => api("POST", "/janela/comfyui", { acao }));
 });
 $("bruto-rodar").addEventListener("click", async (e) => {
   const b = e.target;
@@ -1042,30 +1155,17 @@ $("bruto-rodar").addEventListener("click", async (e) => {
 $("modelos-placa").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-modelo]");
   if (!b) return;
-  b.disabled = true;
-  try {
-    if (b.dataset.acao === "instalar") {
-      await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "instalar" });
-      mensagem("Instalação começou. São vários GB; dá para continuar usando a Fornalha.");
-    } else {
-      mensagem("Verificando com uma geração de teste…");
-      await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "verificar" });
-      mensagem("Modelo verificado.");
-    }
-  } catch (err) { mensagem(err.message, "erro"); }
+  if (b.dataset.acao === "instalar") return acaoDaLinha("mod-" + b.dataset.modelo, () => api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "instalar" }));
+  // verificar roda uma geração de teste (alguns minutos): o botão diz que está verificando
+  b.disabled = true; b.textContent = "Verificando (geração de teste)…";
+  try { await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "verificar" }); }
+  catch (err) { naLinha["mod-" + b.dataset.modelo] = { erro: err.message }; }
   carregar("maquina");
 });
 $("programas").addEventListener("click", async (e) => {
   const bx = e.target.closest("[data-baixar-programa]");
-  if (bx) {
-    bx.disabled = true;
-    try {
-      await api("POST", "/janela/programa", { id: bx.dataset.baixarPrograma });
-      mensagem("Download começou. Dá para continuar usando a Fornalha.");
-    } catch (err) { mensagem(err.message, "erro"); }
-    carregar("maquina");
-    return;
-  }
+  if (bx) return acaoDaLinha("prog-" + bx.dataset.baixarPrograma, () => api("POST", "/janela/programa", { id: bx.dataset.baixarPrograma }));
+  if (e.target.closest("[data-instalar-python]")) return acaoDaLinha("python", () => api("POST", "/janela/python", {}));
   const b = e.target.closest("[data-programa]");
   if (!b) return;
   const caminho = await escolherArquivo(`Executável do ${b.dataset.programa}`);
@@ -1180,7 +1280,7 @@ function pintarAjustes() {
   const n = info.noite || { inicio_hora: 23, fim_hora: 7 };
   $("noite-inicio").value = n.inicio_hora; $("noite-fim").value = n.fim_hora;
   $("processador").value = info.processador || "inteiro";
-  $("versao").textContent = `Fornalha ${info.versao} · ${info.exe}`;
+  $("versao").textContent = `Fornalha ${info.versao} · ${textoDaCompilacao()} · ${info.exe}`;
 }
 $("estilo-janela").addEventListener("change", async (e) => {
   try { await api("POST", "/janela/ajustes", { estilo_janela: e.target.value }); if (window.montarBotoesJanela) window.montarBotoesJanela(e.target.value); } catch (err) { mensagem(err.message, "erro"); }

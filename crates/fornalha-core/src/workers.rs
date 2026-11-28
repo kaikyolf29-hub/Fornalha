@@ -253,10 +253,75 @@ pub async fn verificar(paths: &Paths, w: Worker) -> Resultado<Value> {
     Ok(json!({"worker": w.id(), "verificado": true, "sem": inst.sem, "resultado": r}))
 }
 
+/// Pastas onde procurar o Python: o PATH da Fornalha e, no Windows, o PATH gravado no registro (o
+/// instalador do Python muda ele, e a Fornalha aberta antes não via sem reiniciar — PC do criador,
+/// 28/11) e as pastas padrão do instalador do python.org e do winget.
+async fn pastas_do_python() -> Vec<PathBuf> {
+    let mut pastas: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    #[cfg(windows)]
+    {
+        for chave in [r"HKCU\Environment", r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"] {
+            let mut cmd = tokio::process::Command::new("reg");
+            cmd.args(["query", chave, "/v", "Path"]);
+            crate::util::hide_console(&mut cmd);
+            if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
+                let texto = String::from_utf8_lossy(&out.stdout).into_owned();
+                if let Some(valor) = texto.lines().find_map(|l| l.split("REG_EXPAND_SZ").nth(1).or_else(|| l.split("REG_SZ").nth(1))) {
+                    pastas.extend(valor.trim().split(';').filter(|p| !p.is_empty()).map(|p| PathBuf::from(expandir_variaveis(p))));
+                }
+            }
+        }
+        for base in [
+            std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("Python")),
+            std::env::var_os("ProgramFiles").map(PathBuf::from),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Ok(rd) = std::fs::read_dir(&base) {
+                let mut v: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Python3")))
+                    .collect();
+                v.sort();
+                v.reverse(); // a versão mais nova primeiro
+                pastas.extend(v);
+            }
+        }
+    }
+    let mut vistas = std::collections::HashSet::new();
+    pastas.retain(|p| vistas.insert(p.clone()));
+    pastas
+}
+
+/// "%USERPROFILE%\x" → "C:\Users\fulano\x" (o PATH do registro guarda assim).
+pub fn expandir_variaveis(texto: &str) -> String {
+    let mut saida = String::new();
+    let mut resto = texto;
+    while let Some(i) = resto.find('%') {
+        saida.push_str(&resto[..i]);
+        let depois = &resto[i + 1..];
+        match depois.find('%') {
+            Some(j) => {
+                let nome = &depois[..j];
+                saida.push_str(&std::env::var(nome).unwrap_or_else(|_| format!("%{nome}%")));
+                resto = &depois[j + 1..];
+            }
+            None => {
+                saida.push('%');
+                resto = depois;
+            }
+        }
+    }
+    saida.push_str(resto);
+    saida
+}
+
 /// Python do sistema (3.10 ou mais novo) para criar os ambientes dos workers.
 pub async fn python_do_sistema() -> Option<PathBuf> {
     let nomes: &[&str] = if cfg!(windows) { &["python.exe", "python3.exe"] } else { &["python3", "python"] };
-    let caminhos: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let caminhos = pastas_do_python().await;
     for dir in caminhos {
         for n in nomes {
             let c = dir.join(n);
@@ -272,6 +337,93 @@ pub async fn python_do_sistema() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// O que a janela precisa saber antes do clique: há Python 3.10+ no sistema (motor de imagem, 3D pela IA,
+/// modelos de placa) e há algum Python para os pacotes (o do sistema ou o do Blender)? Guardado por 20 s.
+static PYTHON_GUARDADO: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+
+pub async fn estado_python(paths: &Paths) -> Value {
+    if let Some((quando, v)) = PYTHON_GUARDADO.lock().unwrap().clone() {
+        if quando.elapsed() < Duration::from_secs(20) {
+            return v;
+        }
+    }
+    let instalando = paths.logs_dir().join("python.instalando").is_file();
+    if instalando {
+        // durante a instalação, sem guardar: a janela acompanha
+        *PYTHON_GUARDADO.lock().unwrap() = None;
+    }
+    let sistema = python_do_sistema().await;
+    let pacotes = match &sistema {
+        Some(p) => Some(p.clone()),
+        None => python_para(paths).await,
+    };
+    let log = std::fs::read_to_string(paths.logs_dir().join("python.log")).unwrap_or_default();
+    let ultima = log.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string());
+    let v = json!({"sistema": sistema, "para_pacotes": pacotes.is_some(), "instalando": instalando, "ultima": ultima,
+                   "pode_instalar": cfg!(windows),
+                   "dica": "Instale o Python 3.12 (python.org, marque \"Add python.exe to PATH\") ou clique em Instalar o Python."});
+    if instalando {
+        return v;
+    }
+    *PYTHON_GUARDADO.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+    v
+}
+
+/// Instala o Python 3.12 só para este usuário pelo winget (Windows 10/11), em segundo plano, quando a
+/// pessoa clica na janela. A Fornalha passa a achar ele sem reiniciar (pastas_do_python).
+pub async fn instalar_python(paths: &Paths) -> Resultado<Value> {
+    if !cfg!(windows) {
+        return Err(Erro::novo("sem_winget", "No Linux, instale o python3 (3.10 ou mais novo) pelo gerenciador de pacotes do sistema."));
+    }
+    let pasta = paths.logs_dir();
+    std::fs::create_dir_all(&pasta).map_err(|e| Erro::io(&pasta, e))?;
+    let marca = pasta.join("python.instalando");
+    if marca.is_file() {
+        return Ok(json!({"iniciado": false, "ja_instalando": true}));
+    }
+    let log = pasta.join("python.log");
+    let saida = std::fs::File::create(&log).map_err(|e| Erro::io(&log, e))?;
+    let mut cmd = tokio::process::Command::new("winget");
+    cmd.args([
+        "install",
+        "-e",
+        "--id",
+        "Python.Python.3.12",
+        "--scope",
+        "user",
+        "--silent",
+        "--accept-source-agreements",
+        "--accept-package-agreements",
+        "--disable-interactivity",
+    ])
+    .stdin(std::process::Stdio::null())
+    .stdout(saida.try_clone().map_err(|e| Erro::io(&log, e))?)
+    .stderr(saida);
+    crate::util::hide_console(&mut cmd);
+    let mut filho = cmd.spawn().map_err(|e| {
+        Erro::novo(
+            "sem_winget",
+            format!("Não consegui abrir o winget ({e}). Instale o Python 3.12 pelo python.org, marcando \"Add python.exe to PATH\"."),
+        )
+    })?;
+    std::fs::write(&marca, crate::util::agora_iso()).ok();
+    *PYTHON_GUARDADO.lock().unwrap() = None;
+    tokio::spawn(async move {
+        let ok = filho.wait().await.map(|s| s.success()).unwrap_or(false);
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log) {
+            use std::io::Write;
+            let _ = writeln!(
+                f,
+                "{}",
+                if ok { "Pronto: Python 3.12 instalado." } else { "ERRO: o winget não terminou a instalação (veja as linhas acima)." }
+            );
+        }
+        let _ = std::fs::remove_file(&marca);
+        *PYTHON_GUARDADO.lock().unwrap() = None;
+    });
+    Ok(json!({"iniciado": true}))
 }
 
 /// Python para os scripts de download (pacotes, motor de imagem): o do sistema (3.10+) ou, sem ele,
@@ -399,4 +551,15 @@ pub fn estado(paths: &Paths) -> Value {
         })
         .collect();
     json!(lista)
+}
+
+#[cfg(test)]
+mod tests_variaveis {
+    #[test]
+    fn expande_as_variaveis_do_path() {
+        std::env::set_var("FORNALHA_TESTE_VAR", r"C:\Users\fulano");
+        assert_eq!(super::expandir_variaveis(r"%FORNALHA_TESTE_VAR%\AppData"), r"C:\Users\fulano\AppData");
+        assert_eq!(super::expandir_variaveis("sem variavel"), "sem variavel");
+        assert_eq!(super::expandir_variaveis("100% feito"), "100% feito");
+    }
 }

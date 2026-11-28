@@ -22,20 +22,28 @@ repositório uma vez** no painel da Cloudflare; não precisa publicar Worker à 
 
 ---
 
-## 0. Antes de tudo: uma pergunta sobre a Stripe
-O conector da Stripe nesta sessão mostra **só uma conta, "Sterling AI", e só no modo real (live)**, sem sandbox de
-teste. Duas coisas para você conferir:
-- **É essa a conta que vai vender a Fornalha?** Se for outra, conecte a certa.
-- Para eu montar o produto **em modo de teste**, reconecte o conector da Stripe escolhendo a **sandbox** (ou o
-  "Test mode") dessa conta. Enquanto isso, eu **não crio nada** na conta real.
+## 0. O que eu já fiz pelos conectores (28/11, noite)
+Decisão do criador: **conta da Stripe "Sterling AI" (nome da empresa; vai mudar depois) e direto no modo real.**
+- **Cloudflare R2:** bucket **`fornalha-instaladores`** criado (privado, sem acesso público).
+- **Supabase:** projeto **`fornalha-loja`** criado em São Paulo (plano grátis, sem custo) e a tabela `compras` pronta
+  (RLS ligado, sem acesso público). Para abrir a vaga, o **"matsu-loja" foi pausado** (o conector não exclui projeto).
+  Se quiser excluir de vez: supabase.com/dashboard → matsu-loja → **Settings → General → Delete project** (tela em
+  inglês; apaga para sempre). O **"mirante" não foi tocado.**
+- **Stripe (modo real):** produto **`Fornalha 3D — acesso antecipado`** com o preço **`price_1UguO6D1K5eXbkaBSQWlwmeX`**
+  (US$ 15 padrão + R$ 79 para o Brasil). Ninguém foi cobrado. Na fatura do cartão aparece "STERLING AI* FORNALHA 3D".
+- **Não fiz** (de propósito): a chave secreta da Stripe e o webhook, porque o segredo apareceria para mim; você cria no
+  painel (passo 5).
 
-## 1. Cloudflare: ligar o R2 (painel em inglês)
-1. Entre em **dash.cloudflare.com**. Menu da esquerda: **Storage & databases → R2 Object Storage** (em algumas contas
-   aparece só **R2**).
-2. Clique em **Purchase R2 Plan / Enable R2** ("ligar o R2"). Pede um cartão, mas o plano grátis cobre 10 GB e não
-   cobra saída de dados. **O aceite é seu.**
-3. Me avise: eu crio o bucket **`fornalha-instaladores`** pelo conector (ou você: **Create bucket** → nome
-   `fornalha-instaladores` → localização automática → **Create bucket**). Ele fica **privado** (não ligue "Public access").
+Valores prontos para colar na Cloudflare (passo 3.5; nenhum é segredo):
+| Name | Valor |
+|---|---|
+| `SITE_URL` | `https://fornalha3d.pages.dev` |
+| `STRIPE_PRICE_ID` | `price_1UguO6D1K5eXbkaBSQWlwmeX` |
+| `SUPABASE_URL` | `https://epnhhtqishyideuxgdix.supabase.co` |
+| `SUPABASE_ANON_KEY` | a chave `anon` do passo 6.3 (pública; também posso te mandar) |
+
+## 1. Cloudflare: chave do R2 para o CI (painel em inglês)
+1–3. **Feito:** R2 ligado por você e bucket `fornalha-instaladores` criado por mim (privado; não ligue "Public access").
 4. Chave para o CI enviar os instaladores: na página do R2, **Manage API tokens** (à direita, "Gerenciar tokens") →
    **Create Account API token** → Permissions: **Object Read & Write** → "Specify bucket(s)": `fornalha-instaladores`
    → **Create API Token**. A tela mostra **Access Key ID** e **Secret Access Key** **uma vez só**: deixe aberta para o passo 2.
@@ -95,14 +103,10 @@ como artefato do GitHub** (antes qualquer conta logada podia baixar).
 3. **Copiar a pública** → cole no GitHub como variável `FORNALHA_CHAVE_PUBLICA` (passo 2) e me mande no chat (é pública).
 4. Feche a aba. Faça isso **uma vez só**: trocar o par invalida as chaves já vendidas nos instaladores novos.
 
-## 5. Stripe (painel em inglês ou português, conforme a sua conta)
-**Primeiro tudo em modo de teste** (chave aparece como `sk_test_...`). Nada de cobrança real sem o seu "pode".
-1. **Product catalog** (Catálogo de produtos) → **+ Add product**: Name `Fornalha 3D — acesso antecipado`;
-   **One-off** (avulso); Price **15.00 USD** → em "More pricing options"/"Add a price by currency" adicione **BRL 79,00**
-   → **Save**. Abra o preço e copie o **ID `price_...`** → Cloudflare `STRIPE_PRICE_ID`.
-   *(Se o conector estiver em modo de teste, eu faço este passo por você.)*
-   Por que assim: com o preço em USD + opção BRL (`currency_options`), o Checkout mostra **R$ 79 exatos** no Brasil e
-   **US$ 15** fora. A "Adaptive Pricing" converteria pelo câmbio (não daria R$ 79 redondo), então **não** é ela.
+## 5. Stripe (modo real; painel em inglês ou português, conforme a sua conta)
+1. **Feito:** produto e preço (`price_1UguO6D1K5eXbkaBSQWlwmeX`). Por que USD padrão + BRL: com `currency_options`, o
+   Checkout mostra **R$ 79 exatos** no Brasil (com Pix, que a sua conta já tem) e **US$ 15** no resto do mundo; com real
+   como padrão, quem está na Europa veria R$ 79.
 2. **Developers → API keys** → **Create restricted key** ("chave restrita") → nome `loja-fornalha` → permissão
    **Checkout Sessions: Write** → **Create key** → copie e cole na Cloudflare como segredo `STRIPE_SECRET_KEY`.
 3. **Developers → Webhooks → + Add destination / Add endpoint**: URL
@@ -110,20 +114,11 @@ como artefato do GitHub** (antes qualquer conta logada podia baixar).
    **`checkout.session.async_payment_succeeded`** → criar → **Signing secret → Reveal** (`whsec_...`) → Cloudflare
    segredo `STRIPE_WEBHOOK_SECRET`.
 4. **Settings → Customer emails** (E-mails para clientes): ligue **Successful payments** (recibo por e-mail).
-5. (Opcional) **Settings → Payment methods**: Pix para o Brasil, se a sua conta oferecer.
+5. **Settings → Payment methods**: confira que **Pix** e **Cartões** estão ligados (o Pix aparece para quem paga em real).
 
 ## 6. Supabase (tela em inglês)
-> Situação em 28/11: a conta grátis já tem 2 projetos, numa organização criada pela integração da Vercel:
-> **"mirante"** (em uso: o app de notícias, ~12 mil notícias — **não mexer**) e **"matsu-loja"** (criado em 14/11,
-> **sem nenhuma tabela**). Caminho mais simples: usar o "matsu-loja" para a Fornalha (pule o passo 6.1; se quiser,
-> renomeie em Project Settings → General → Project name). Se preferir um projeto novo e não houver vaga, só você
-> decide pausar ou excluir outro (Settings → General → "Pause project"/"Delete project"; excluir apaga os dados para
-> sempre). Como a organização é da Vercel, criar ou excluir pode ter de passar pelo painel da Vercel.
-
-1. **New project** → nome `fornalha-loja` → região **South America (São Paulo)** → senha forte → **Create**.
-2. **SQL Editor → New query** → cole o arquivo `site/supabase/compras.sql` → **Run**. (Se o conector do Supabase
-   estiver ligado, eu rodo isso.)
-3. **Project Settings → API Keys** → aba **Legacy API keys**: `anon` (`public`) → Cloudflare `SUPABASE_ANON_KEY`;
+1–2. **Feito:** projeto `fornalha-loja` (São Paulo) com a tabela `compras`.
+3. Em supabase.com/dashboard → **fornalha-loja** → **Project Settings → API Keys** → aba **Legacy API keys**: `anon` (`public`) → Cloudflare `SUPABASE_ANON_KEY`;
    `service_role` → **Reveal** → Cloudflare segredo `SUPABASE_SERVICE_ROLE_KEY`. **Project Settings → Data API**:
    Project URL → Cloudflare `SUPABASE_URL`.
 4. **Authentication → URL Configuration**: Site URL `https://fornalha3d.pages.dev`; em **Redirect URLs → Add URL**:
@@ -137,18 +132,18 @@ como artefato do GitHub** (antes qualquer conta logada podia baixar).
    letras do commit, em "Instaladores" → a execução → o commit) e o nome da versão → **Run workflow**.
 3. O site passa a mostrar os botões de baixar daquela versão.
 
-## 8. Compra de teste completa (antes de abrir as vendas)
+## 8. Compra de verdade para testar (antes de divulgar)
+Como a loja está no modo real, o teste é uma compra de verdade que você mesmo estorna:
 1. Instale pelo site (versão de teste) e veja em **Ajustes** "Versão de teste: faltam 14 dias".
-2. No site, **Comprar** → no Checkout use o e-mail `seuemail+location_BR@...` (mostra real) e o cartão de teste
-   **4242 4242 4242 4242**, validade futura, CVC qualquer. Repita com `+location_US` para ver dólar.
+2. No site, **Comprar** → pague **R$ 79 com Pix** (ou cartão).
 3. A página **Obrigado** deve mostrar a chave. Cole em **Ajustes → Ativar**: deve aparecer "Ativada ✓".
 4. Em **Minha conta**, entre com o e-mail e veja a chave de novo.
-5. Confira na Stripe (Developers → Webhooks → o endpoint) que o evento foi entregue com **200**.
+5. Na Stripe: **Developers → Webhooks → o endpoint** mostra o evento entregue com **200**.
+6. Estorno: **Payments** (Pagamentos) → a compra → **Refund** (Reembolsar). A taxa da Stripe pode não voltar
+   (alguns reais). Se preferir, eu faço o estorno pelo conector quando você mandar.
 
-## 9. Abrir as vendas (só com o seu "pode")
-- Teste do instalador definitivo no seu PC (TESTE_DO_CRIADOR, item 9h) e a compra de teste do passo 8.
+## 9. Antes de divulgar
+- Teste do instalador definitivo no seu PC (TESTE_DO_CRIADOR, itens 9h e 9i) e a compra do passo 8.
 - Revisar os **termos** e a **privacidade** (`site/publico/termos.html`, `privacidade.html` e as versões em inglês):
   são rascunhos feitos por IA, **não são orientação jurídica**; preencha os campos entre colchetes.
-- Trocar na Cloudflare `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRICE_ID` pelos do **modo real**
-  (criar o produto e o webhook de novo no modo real).
 - GitHub Sponsors: quando o GitHub aprovar, me avise para pôr o link no site (hoje o site diz "em breve").

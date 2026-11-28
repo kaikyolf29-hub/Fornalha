@@ -94,7 +94,13 @@ Feito (testes verdes aqui no Linux; falta o CI e o PC do criador):
   confirmar a conta e reconectar com a sandbox de teste. **R2 desligado** na Cloudflare (o painel pede para ligar).
   Conector do **Supabase não apareceu** nesta sessão. O conector da Cloudflare (antigo) não publica Pages: o criador
   liga o repositório no painel (passo 3 do passo a passo).
-- **Falta:** o criador fazer os passos 0–6; eu criar o bucket e o produto/preço de teste quando os conectores
+- **Feito pelos conectores (28/11, noite, a pedido do criador: "é para fazer na conta real"):** R2
+  `fornalha-instaladores` (privado); Supabase: "matsu-loja" **pausado** (o criador pediu para excluir; o conector não
+  exclui) e projeto novo **`fornalha-loja`** (epnhhtqishyideuxgdix, sa-east-1, grátis) com a tabela `compras`; Stripe
+  **modo real**, conta "Sterling AI" (é a do criador): produto `prod_fornalha3d_acesso_antecipado`, preço
+  `price_1UguO6D1K5eXbkaBSQWlwmeX` (USD 1500 + BRL 7900). Conta BR, Pix ativo. Checkout com
+  `statement_descriptor_suffix` "FORNALHA 3D". Chave secreta e webhook ficam com o criador (o segredo apareceria ao agente).
+- **Falta (antigo):** o criador fazer os passos 0–6; eu criar o bucket e o produto/preço de teste quando os conectores
   deixarem; a compra de teste; o TESTE_DO_CRIADOR 9h e 9i; o "pode" para o modo real. Endereço do site embutido no
   app: `https://fornalha3d.pages.dev/` (se o nome do projeto mudar, trocar em `acesso.rs`).
 

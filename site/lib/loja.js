@@ -123,6 +123,8 @@ export async function criarCheckout(env, idioma) {
     // recibo e chave vão para o e-mail que a pessoa digitar no Checkout
     customer_creation: "if_required",
     metadata: { produto: PRODUTO },
+    // a conta da Stripe é a Sterling AI: na fatura do cartão aparece "STERLING AI* FORNALHA 3D"
+    payment_intent_data: { statement_descriptor_suffix: "FORNALHA 3D", metadata: { produto: PRODUTO } },
   });
 }
 

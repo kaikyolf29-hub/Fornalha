@@ -76,6 +76,15 @@ Feito (testes verdes aqui no Linux; falta o CI e o PC do criador):
   Functions: `/api/comprar` (Checkout), `/api/stripe-webhook` (assinatura conferida), `/api/compra` (obrigado: confere
   na Stripe, grava, devolve a chave), `/api/minhas-compras` (login), `/api/baixar` (R2), `/api/versao`. Tabela
   `site/supabase/compras.sql` (RLS ligado, sem policy). 7 testes em Node.
+- **Visual do site (pedido do criador: "faz um site bem bacana"):** mesma identidade da janela (forja escura,
+  latão, brasa, Cormorant + Archivo hospedadas no próprio site), abertura com a foto da janela de verdade (estação
+  Forjar), "como funciona" em 3 passos, cartões com ícones, vitrine "do conceito ao 3D" com as referências do
+  templário dos testes (`tests/dados/`), vitrine dos Agentes com a foto da estação, honestidade, preço e chamada
+  final. A página inicial sai de `site/gerar/inicio.py` (pt e en do mesmo modelo). Fotos da janela tiradas aqui no
+  modo navegador (Projeto e Licenças ficam vazias sem o app; quando o criador tiver capturas do PC dele, com
+  galeria e 3D, trocar em `site/publico/img/`). Conferido no PC (1280) e no celular (390), sem rolagem lateral.
+- **Contas vistas depois (28/11):** o conector novo da Stripe continua só com "Sterling AI" em modo real; o do
+  Supabase mostra "matsu-loja" e "mirante" (nenhum da Fornalha; não mexi); o R2 continua desligado.
 - **Decisão técnica:** preço da Stripe em **USD 15 com currency_options BRL 79** ("manual currency prices"): o
   Checkout mostra R$ 79 exatos no Brasil e US$ 15 fora; a Adaptive Pricing converteria pelo câmbio. O mesmo
   instalador serve para o teste e para quem comprou (a chave libera); o download fica no site, não no GitHub.

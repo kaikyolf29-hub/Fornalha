@@ -82,8 +82,10 @@ async fn ritmo_desta_maquina(f: &Fornalha, nivel: &str, rapido: bool) -> (Ritmo,
     let ia_3d = if rapido || !crate::geracao::pode_3d_pela_ia(f).await {
         None
     } else if no_processador {
-        // o 3D pela IA no processador: horas por caso (o baú no Máximo não fechou o 1º passo em 1 h 40 min)
-        Some(if nivel == "maximo" { 600.0 } else { 240.0 })
+        // o 3D pela IA no processador, medido no CI "Ritmo do 3D" (28/11): ~95 s por passo com AVX-512 e
+        // ~175 s imitando um Ryzen só com AVX2; o fluxo reduzido (~46 passos) fica perto de 1 h 30 num
+        // Ryzen com memória livre; o completo do Máximo (o baú levou ~5 h no CI) passa de 8 h
+        Some(if nivel == "maximo" { 480.0 } else { 90.0 })
     } else {
         Some(8.0)
     };

@@ -92,8 +92,14 @@ que depende do PC está em "falta provar"):
   máquina** (pela placa e pela RAM: no PC do criador, Qualidade) e "Usar o recomendado".
 - **Falta provar no PC do criador:** o vigia do 1º passo e a conferência de memória no Windows; a Erethea
   abrindo pelo botão; a galeria abrindo áudio/vídeo/3D; o sinal da janela; o Teste Bruto rápido com a
-  estimativa; o `run_blender_code` no Windows. **Ainda não feito:** escolher o modelo bf16 do TRELLIS.2 se o
-  CI do ritmo mostrar que o int8 sem VNNI é o problema.
+  estimativa; o `run_blender_code` no Windows.
+- **CI "Ritmo do 3D" (resultado):** na mesma máquina de 16 GB do CI, a estrutura do TRELLIS.2 levou **~95 s
+  por passo** com as instruções do servidor (AVX-512) e **~175 s** imitando um Ryzen só com AVX2 (1º passo em
+  170 s e 250 s). Só AVX2 é ~2× mais lento — não explica o PC do criador (0/12 em 1 h 40, mais de 30× pior).
+  A causa mais provável é **memória**: lá o processo tinha 11 GB e só 0,6–0,8 GB na RAM (trocando com o disco).
+  Por isso o modelo bf16 **não** entra (é maior); o que resolve é a conferência de memória livre e o vigia do
+  1º passo desta rodada. A estimativa do Teste Bruto usa esses números (~1 h 30 por item no fluxo reduzido
+  num Ryzen com memória livre). O vigia também foi provado ali: o andamento sai do registro do ComfyUI.
 - **Roupa "mercenário" feminina** (a Lyra do teste): a bota saía na cor de detalhe (bege) e copiava os dedos —
   parecia descalça. Agora é couro escuro (a cor de detalhe só vale se já for escura) com bico arredondado e
   sola reta; a couraça de couro ficou rígida e lisa (mais folga e alisada), sem desenhar o corpo. Conferido

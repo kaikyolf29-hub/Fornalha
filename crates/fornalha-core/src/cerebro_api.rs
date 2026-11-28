@@ -50,6 +50,15 @@ pub struct Provedor {
     pub url_precos: &'static str,
 }
 
+/// O id do manifesto (licença) do que um cérebro escreveu, pelo id do recibo ("api:<modelo>").
+pub fn manifesto_do_cerebro(id: &str) -> Option<&'static str> {
+    let modelo = id.strip_prefix("api:")?;
+    PROVEDORES
+        .iter()
+        .find(|p| p.modelos.iter().any(|m| m.id == modelo) || modelo.starts_with(if p.id == "anthropic" { "claude" } else { "gemini" }))
+        .map(|p| p.manifesto)
+}
+
 pub const PROVEDORES: [Provedor; 2] = [
     Provedor {
         id: "anthropic",
@@ -330,6 +339,9 @@ async fn https(
     if codigo == 0 {
         let host = url.split('/').nth(2).unwrap_or(url);
         let erro = String::from_utf8_lossy(&saida.stderr).trim().to_string();
+        if erro.to_lowercase().contains("timed out") {
+            return Err(Erro::novo("api_demorou", format!("{host} não respondeu em {segundos} s (o serviço está lento agora).")));
+        }
         return Err(Erro::novo("api_fora", format!("Não consegui falar com {host}: {erro}. A internet está ligada?")));
     }
     let v = serde_json::from_slice(&bruto).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bruto).chars().take(400).collect()));
@@ -355,19 +367,23 @@ fn erro_da_api(p: &Provedor, codigo: u16, v: &Value) -> Erro {
     Erro::novo("api_cerebro_recusou", format!("A API {} respondeu {codigo}: {msg}.{dica}", p.nome))
 }
 
-/// POST com até duas novas tentativas quando o serviço está ocupado (429, 5xx).
+/// Tempo máximo de um pedido à API: o Gemini chegou a levar 9 min numa ficha (teste noturno de 28/11);
+/// mais que isso a Fornalha segue sem o cérebro em vez de prender a pessoa.
+const TEMPO_DO_PEDIDO_S: u64 = 240;
+
+/// POST com até três novas tentativas quando o serviço está ocupado (429, 503 "high demand", 5xx).
 async fn postar(paths: &Paths, a: &Ativo, url: &str, corpo: &Value) -> Resultado<Value> {
     let cab: Vec<(&str, &str)> = match a.provedor.id {
         "anthropic" => vec![("x-api-key", a.chave.as_str()), ("anthropic-version", VERSAO_ANTHROPIC)],
         _ => vec![("x-goog-api-key", a.chave.as_str())],
     };
-    let mut espera = 5;
-    for tentativa in 0..3 {
-        let (codigo, v) = https(paths, "POST", url, &cab, Some(corpo), 600).await?;
+    let mut espera = espera_inicial();
+    for tentativa in 0..4 {
+        let (codigo, v) = https(paths, "POST", url, &cab, Some(corpo), TEMPO_DO_PEDIDO_S).await?;
         if (200..300).contains(&codigo) {
             return Ok(v);
         }
-        if tentativa < 2 && (codigo == 429 || codigo >= 500) {
+        if tentativa < 3 && (codigo == 429 || codigo >= 500) {
             tokio::time::sleep(Duration::from_secs(espera)).await;
             espera *= 3;
             continue;
@@ -375,6 +391,11 @@ async fn postar(paths: &Paths, a: &Ativo, url: &str, corpo: &Value) -> Resultado
         return Err(erro_da_api(a.provedor, codigo, &v));
     }
     unreachable!("o laço sempre devolve")
+}
+
+/// Espera antes da 1ª nova tentativa (5 s; nos testes, `FORNALHA_CEREBRO_ESPERA_S` encurta).
+fn espera_inicial() -> u64 {
+    std::env::var("FORNALHA_CEREBRO_ESPERA_S").ok().and_then(|v| v.parse().ok()).unwrap_or(5)
 }
 
 /// Lista os modelos que a chave enxerga (botão "Atualizar lista") e guarda.

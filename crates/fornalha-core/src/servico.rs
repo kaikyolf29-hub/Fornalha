@@ -37,6 +37,8 @@ pub struct Fornalha {
     pub(crate) fila: tokio::sync::Mutex<()>,
     /// "Pedir à IA" pelo cérebro por API (Claude ou Gemini), um por vez.
     conversa_ia: crate::cerebro_api::Conversa,
+    /// Conta o que mudou por fora da janela (API, MCP, fila, cérebro): a janela confere e se atualiza.
+    mudancas: std::sync::atomic::AtomicU64,
 }
 
 impl Fornalha {
@@ -62,6 +64,7 @@ impl Fornalha {
             cenas_da_engine: Mutex::new(None),
             fila: tokio::sync::Mutex::new(()),
             conversa_ia: Default::default(),
+            mudancas: Default::default(),
         })
     }
 
@@ -87,6 +90,7 @@ impl Fornalha {
             cenas_da_engine: Mutex::new(None),
             fila: tokio::sync::Mutex::new(()),
             conversa_ia: Default::default(),
+            mudancas: Default::default(),
         })
     }
 
@@ -189,6 +193,23 @@ impl Fornalha {
 
     pub async fn sugestao(&self) -> Sugestao {
         niveis::sugerir(&self.deteccao(false).await)
+    }
+
+    /// Sinal leve para a janela: muda quando algo mudou por fora dela (API, MCP, fila, linha de comando
+    /// baixando programa). A janela compara com o último e, se mudou, se pinta de novo.
+    pub fn sinal_de_mudanca(&self) -> Value {
+        let ferramentas = self.paths.data_dir.join("ferramentas");
+        let mexido = std::fs::metadata(&ferramentas)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        serde_json::json!({
+            "mudancas": self.mudancas.load(std::sync::atomic::Ordering::Relaxed),
+            "projeto_atual": self.projeto_atual(),
+            "ferramentas": mexido,
+        })
     }
 
     pub fn projeto_atual(&self) -> Option<PathBuf> {
@@ -314,6 +335,11 @@ impl Fornalha {
     /// A engine ligada disse que monta as cenas ela mesma (a Fornalha não roda o montar.gd) **e** está
     /// com este projeto aberto (pedido 10 da Erethea: aberta em outro projeto, ninguém montava). Vale o
     /// último "ola" (ela manda de novo quando o monta_cenas muda).
+    /// A engine ligada ao vivo (ponte do editor) está com este projeto aberto?
+    pub fn engine_aberta_no(&self, raiz: &std::path::Path) -> bool {
+        self.engine_ao_vivo().is_some_and(|v| v["projeto"].as_str().is_some_and(|p| mesmo_projeto(p, raiz)))
+    }
+
     pub fn engine_monta_cenas(&self, raiz: &std::path::Path) -> bool {
         self.engine_ao_vivo().is_some_and(|v| v["monta_cenas"] == true && v["projeto"].as_str().is_some_and(|p| mesmo_projeto(p, raiz)))
     }
@@ -342,9 +368,51 @@ impl Fornalha {
 
     /// Chama uma ferramenta pelo nome. `quem` vai para os recibos ("pessoa", "claude-code"...).
     pub async fn chamar(&self, nome: &str, args: Value, quem: &str) -> Resultado<Value> {
-        crate::ferramentas::chamar(self, nome, args, quem).await
+        let projeto = args.get("projeto").and_then(Value::as_str).map(String::from);
+        let r = crate::ferramentas::chamar(self, nome, args, quem).await;
+        // o que muda a cena (personagem, mapa, item, montagem) refaz o contrato com a engine na hora,
+        // para a IA da Erethea não ler um contrato velho (teste noturno de 28/11)
+        if r.is_ok() && quem != "pessoa" && !SO_LEITURA_DA_JANELA.contains(&nome) {
+            self.mudancas.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        if r.is_ok() && MUDAM_A_CENA.contains(&nome) {
+            if let Ok(p) = self.projeto(projeto.as_deref()) {
+                let _ = crate::contrato::escrever(&p);
+            }
+        }
+        r
     }
 }
+
+/// Consultas que não mudam nada (não contam como mudança para a janela).
+const SO_LEITURA_DA_JANELA: [&str; 9] = [
+    "get_status",
+    "get_project",
+    "list_projects",
+    "list_receipts",
+    "list_models",
+    "list_motions",
+    "list_queue",
+    "detect_gpu",
+    "get_engine_contract",
+];
+
+/// Ferramentas que mudam o que a cena precisa ter (entram em `ai/contrato_da_engine.json`).
+const MUDAM_A_CENA: [&str; 13] = [
+    "create_character",
+    "generate_3d",
+    "generate_map",
+    "generate_blockout",
+    "import_to_engine",
+    "apply_motion",
+    "import_motion",
+    "edit_motion",
+    "retarget_animation",
+    "generate_animation",
+    "dress_character",
+    "edit_skeleton",
+    "update_project",
+];
 
 /// A pasta que a engine diz ter aberta é a deste projeto? (barras, barra no fim e, no Windows,
 /// maiúsculas não contam; caminho que existe é comparado já resolvido)

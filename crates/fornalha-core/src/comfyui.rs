@@ -86,7 +86,58 @@ pub struct Saida {
 
 /// Manda o fluxo (formato de API do ComfyUI), espera até `segundos` e baixa todas as saídas.
 pub async fn executar(porta: u16, fluxo: &Value, segundos: u64) -> Resultado<Vec<Saida>> {
+    executar_vigiado(porta, fluxo, segundos, None).await
+}
+
+/// O andamento que o ComfyUI escreve no registro (as barras do tqdm: "3/12 [05:10<…"): (passos feitos,
+/// total) da última barra.
+pub fn andamento_das_linhas(linhas: &[String]) -> Option<(u64, u64)> {
+    let mut ultimo = None;
+    for l in linhas {
+        for parte in l.split('|') {
+            let p = parte.trim_start();
+            let Some(fim) = p.find(" [") else { continue };
+            let Some((a, b)) = p[..fim].trim().split_once('/') else { continue };
+            if let (Ok(feitos), Ok(total)) = (a.trim().parse::<u64>(), b.trim().parse::<u64>()) {
+                if total > 0 && feitos <= total {
+                    ultimo = Some((feitos, total));
+                }
+            }
+        }
+    }
+    ultimo
+}
+
+async fn linhas_do_registro(c: &reqwest::Client, porta: u16) -> Vec<String> {
+    let v: Value = match c.get(url(porta, "/internal/logs/raw")).send().await {
+        Ok(r) => r.json().await.unwrap_or(Value::Null),
+        Err(_) => return vec![],
+    };
+    v["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["m"].as_str())
+        .flat_map(|m| m.split(['\r', '\n']))
+        .map(String::from)
+        .collect()
+}
+
+/// Solta os modelos e a memória do ComfyUI (o 3D no processador segura ~10 GB parado; num PC de 16 GB o
+/// Blender do Máximo não cabia junto — teste noturno de 28/11).
+pub async fn soltar_memoria(porta: u16) {
+    let _ = cliente(30).post(url(porta, "/free")).json(&json!({"unload_models": true, "free_memory": true})).send().await;
+}
+
+/// Como `executar`, com um vigia: se nenhum passo fechar em `primeiro_passo` (o 3D no processador que
+/// trava trocando memória com o disco), interrompe e explica, em vez de segurar a máquina por horas.
+pub async fn executar_vigiado(porta: u16, fluxo: &Value, segundos: u64, primeiro_passo: Option<Duration>) -> Resultado<Vec<Saida>> {
     let c = cliente(60);
+    // o registro do ComfyUI guarda só as últimas entradas (gira): compara pelo texto, não pela posição
+    let linhas_antes: std::collections::HashSet<String> =
+        if primeiro_passo.is_some() { linhas_do_registro(&c, porta).await.into_iter().collect() } else { Default::default() };
+    let mut andou = false;
+    let mut ultima_olhada = Instant::now();
     let r = c.post(url(porta, "/prompt")).json(&json!({"prompt": fluxo, "client_id": "fornalha"})).send().await.map_err(|e| {
         Erro::novo("comfyui_fora", format!("Não consegui falar com o ComfyUI em {}: {e}. Ele está aberto?", url(porta, "")))
     })?;
@@ -113,12 +164,41 @@ pub async fn executar(porta: u16, fluxo: &Value, segundos: u64) -> Resultado<Vec
             let _ = c.post(url(porta, "/interrupt")).send().await;
             return Err(Erro::novo("comfyui_demorou", format!("O ComfyUI não terminou em {segundos} s; o pedido foi interrompido.")));
         }
+        if let (Some(limite), false) = (primeiro_passo, andou) {
+            if ultima_olhada.elapsed() > Duration::from_secs(30) {
+                ultima_olhada = Instant::now();
+                let linhas = linhas_do_registro(&c, porta).await;
+                // sem registro para ler (ComfyUI antigo): sem como saber, o vigia não interrompe
+                let novas: Vec<String> = linhas.iter().filter(|l| !linhas_antes.contains(*l)).cloned().collect();
+                andou = linhas.is_empty() || andamento_das_linhas(&novas).is_some_and(|(f, _)| f >= 1);
+                if !andou && inicio.elapsed() > limite {
+                    let _ = c.post(url(porta, "/interrupt")).send().await;
+                    soltar_memoria(porta).await;
+                    let (_, livre) = crate::util::system_memory_mb();
+                    return Err(Erro::novo(
+                        "processador_lento_demais",
+                        format!(
+                            "O 3D pela IA no processador não fechou nem o 1º passo em {} min nesta máquina (no CI de 4 núcleos um \
+                             passo leva ~2 min). O mais provável é falta de memória livre (agora: {:.1} GB): o modelo precisa de \
+                             ~10 GB e o Windows passa a trocar com o disco. Feche a Erethea, o navegador e os modelos do Ignis e \
+                             peça de novo (ou na fila da noite), ou monte por peças, use a API ou uma placa NVIDIA.",
+                            limite.as_secs() / 60,
+                            livre as f64 / 1024.0
+                        ),
+                    ));
+                }
+            }
+        }
         let h: Value = match c.get(url(porta, &format!("/history/{id}"))).send().await {
             Ok(r) => r.json().await.unwrap_or(Value::Null),
             Err(_) => Value::Null,
         };
         if let Some(item) = h.get(id) {
             if item["status"]["status_str"] == "error" {
+                let interrompido = item["status"]["messages"].as_array().is_some_and(|m| m.iter().any(|x| x[0] == "execution_interrupted"));
+                if interrompido {
+                    return Err(Erro::novo("comfyui_interrompido", "O pedido foi interrompido (cancelado) no ComfyUI antes de terminar."));
+                }
                 let msg = item["status"]["messages"]
                     .as_array()
                     .and_then(|m| m.iter().find(|x| x[0] == "execution_error"))
@@ -628,7 +708,10 @@ async fn abrir_em(pasta_comfy: &std::path::Path, porta: u16) -> Resultado<Estado
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .stdout(log.try_clone().map_err(|e| Erro::io(pasta_comfy, e))?)
-        .stderr(log);
+        .stderr(log)
+        // sem isso o Python guarda a saída num buffer e o comfyui.log do 3D fica vazio por horas (teste de 28/11)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     for (k, v) in inst["ambiente"].as_object().into_iter().flatten() {
         if let Some(v) = v.as_str() {
             cmd.env(k, v);
@@ -766,6 +849,13 @@ fn menos_passos(api: &mut Value) -> usize {
     n
 }
 
+/// Memória livre que o 3D pela IA no processador precisa para não trocar com o disco (o processo chega a
+/// ~10,5 GB comprometidos; teste noturno de 28/11 no PC de 16 GB).
+pub const MEMORIA_MINIMA_3D_MB: u64 = 9 * 1024;
+/// Se nenhum passo fechar nesse tempo, o 3D no processador desiste (no CI de 4 núcleos o 1º passo de cada
+/// estágio leva ~1,5 a 2 min; no PC do criador, trocando com o disco, passou de 100 min).
+pub const PRIMEIRO_PASSO_MAX_S: u64 = 30 * 60;
+
 /// Imagem → malha texturizada (.glb) pelo TRELLIS.2 no ComfyUI aberto. No processador pode levar horas.
 pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segundos: u64, completo: bool) -> Resultado<(Vec<u8>, Value)> {
     let e = consultar(porta).await;
@@ -781,10 +871,33 @@ pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segund
         .json()
         .await
         .map_err(|e| Erro::novo("comfyui_recusou", format!("Lista de nós do ComfyUI ilegível: {e}")))?;
+    if processador {
+        // o 3D no processador segura ~10 GB: solta o que sobrou do pedido anterior e confere a memória livre
+        soltar_memoria(porta).await;
+        let (total, livre) = crate::util::system_memory_mb();
+        if total > 0 && livre < MEMORIA_MINIMA_3D_MB {
+            return Err(Erro::novo(
+                "memoria_insuficiente",
+                format!(
+                    "O 3D pela IA no processador precisa de ~{} GB de memória livre e agora há {:.1} GB (de {:.0} GB). \
+                     Com menos, o Windows troca com o disco e um passo que leva 2 min passa de 1 h. Feche a Erethea, o \
+                     navegador e os modelos do Ignis e peça de novo (ou deixe na fila da noite).",
+                    MEMORIA_MINIMA_3D_MB / 1024,
+                    livre as f64 / 1024.0,
+                    total as f64 / 1024.0
+                ),
+            ));
+        }
+    }
     let imagem = enviar_imagem(porta, nome, png).await?;
     let fluxo = fluxo_trellis2(&info, &imagem, processador && !completo, semente)?;
     let inicio = Instant::now();
-    let saidas = executar(porta, &fluxo, segundos).await?;
+    let vigia = processador.then(|| Duration::from_secs(PRIMEIRO_PASSO_MAX_S));
+    let r = executar_vigiado(porta, &fluxo, segundos, vigia).await;
+    if processador {
+        soltar_memoria(porta).await; // o Blender que vem depois (quatro vistas, limpeza) precisa da memória
+    }
+    let saidas = r?;
     let glb = saidas.iter().find(|s| s.nome.to_lowercase().ends_with(".glb")).ok_or_else(|| {
         Erro::novo(
             "comfyui_recusou",
@@ -925,7 +1038,7 @@ pub async fn gerar_imagem_vulkan(
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let inicio = Instant::now();
     // no processador (sem Vulkan) uma imagem grande pode levar muitos minutos: margem larga
-    let r = crate::externas::rodar(&m.sd_cli, &refs, Duration::from_secs(90 * 60), m.sd_cli.parent()).await?;
+    let r = crate::externas::rodar_pesado(&m.sd_cli, &refs, Duration::from_secs(90 * 60), m.sd_cli.parent(), &[]).await?;
     let png = std::fs::read(&saida).map_err(|_| {
         Erro::novo("vulkan_falhou", format!("O motor Vulkan não gerou a imagem. Final da saída:\n{}", r.final_da_saida(25)))
     })?;
@@ -959,6 +1072,17 @@ mod testes {
         let info: Value = serde_json::from_str(&std::fs::read_to_string(arq).unwrap()).unwrap();
         let f = fluxo_trellis2(&info, "conceito.png", true, 7).unwrap();
         println!("{}", serde_json::to_string_pretty(&f).unwrap());
+    }
+
+    #[test]
+    fn andamento_le_a_barra_do_tqdm() {
+        let l = |s: &str| s.to_string();
+        assert_eq!(andamento_das_linhas(&[l("got prompt"), l("  0%|          | 0/12 [00:00<?, ?it/s]")]), Some((0, 12)));
+        assert_eq!(
+            andamento_das_linhas(&[l("  0%|          | 0/12 [00:00<?, ?it/s]"), l("  8%|▊         | 1/12 [01:44<19:05, 104.12s/it]")]),
+            Some((1, 12))
+        );
+        assert_eq!(andamento_das_linhas(&[l("Prompt executed in 00:50:27"), l("2026-11-28 sem barra")]), None);
     }
 
     #[test]

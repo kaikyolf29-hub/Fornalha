@@ -220,6 +220,7 @@ pub fn lista() -> Vec<Ferramenta> {
                     "testar_na_engine": {"type": "boolean", "description": "Montar na engine e rodar o teste no fim."},
                     "seed": {"type": "integer", "minimum": 0},
                     "parar_no_conceito": {"type": "boolean", "description": "Por partes: para no conceito de corpo inteiro (o que vira 3D) e devolve a imagem para aceitar ou refazer; a chamada seguinte com o mesmo nome usa esse conceito."},
+                    "sem_3d_pela_ia": {"type": "boolean", "description": "Pula o 3D pela IA (TRELLIS.2 ou API) e sai pelo humano realista ou pela Forja: minutos em vez de horas no processador."},
                     "refazer_conceito": {"type": "boolean", "description": "Apaga o conceito de corpo inteiro guardado e faz outro (mande outra seed)."},
                     "imagem": {"type": "string", "description": "Caminho de uma imagem PNG pronta (feita no Gemini, no ChatGPT, desenhada…): ela vira o 3D como está, sem ser refeita; esqueleto e animações vêm da malha."},
                     "cabelo": {"description": "Penteado (texto) ou {penteado: short01|short02|short03|short04|bob01|bob02|long01|ponytail01|braid01|afro01|nenhum, cor, volume_cm (0–4, quanto descola do couro), agrupamento (0–1, fios juntos em mechas), ondulacao (0–1), frizz (0–1), densidade (0,5–2), rente (0–0,9: encosta o penteado na cabeça, tira o volume de capacete), grisalho (0–1: fração de fios brancos; sem ele, pela idade), direcao: auto|caindo|para_tras|para_frente}. As mechas são cards guiados pelo penteado; ajuste olhando o retrato e a comparação com a referência."},
@@ -496,6 +497,13 @@ pub fn lista() -> Vec<Ferramenta> {
             so_leitura: false,
         },
         Ferramenta {
+            nome: "open_in_engine",
+            titulo: "Abrir na engine",
+            descricao: "Abre o editor da engine (a Erethea Engine; a Godot só em projeto dela) com este projeto, para a pessoa ver o jogo montado e para você usar o MCP da Erethea (run_script, take_screenshot). Se ela já está aberta neste projeto, só avisa.",
+            esquema: json!({"type": "object", "properties": {"projeto": projeto_opcional()}}),
+            so_leitura: false,
+        },
+        Ferramenta {
             nome: "run_test",
             titulo: "Testar o jogo na engine",
             descricao: "Abre o jogo em modo de teste: o jogador anda, pula e ataca sozinho; devolve os erros da engine, quadros por segundo, polígonos e tamanho de cada modelo, se os inimigos reagiram, capturas de tela e um vídeo (em ai/testes/).",
@@ -505,11 +513,13 @@ pub fn lista() -> Vec<Ferramenta> {
         Ferramenta {
             nome: "run_brute_test",
             titulo: "Teste Bruto (suíte de ponta a ponta)",
-            descricao: "Num projeto só do teste, gera o protagonista completo (corpo, rosto, cabelo em camadas, roupa, andar e combate), um inimigo humanoide armado (arma presa na mão) e um dragão (esqueleto não humanoide, voo e ataque); monta o mundo, roda o jogo na engine e confere glTF (malha, esqueleto, animações), mandíbula para a fala, QA, bíblia válida e a licença comercial de tudo. Devolve o relatório (também em testes/teste_bruto.json). Leva vários minutos.",
+            descricao: "Num projeto só do teste, gera o protagonista completo (corpo, rosto, cabelo em camadas, roupa, andar e combate), um inimigo humanoide armado (arma presa na mão) e um dragão (esqueleto não humanoide, voo e ataque); monta o mundo, roda o jogo na engine e confere glTF (malha, esqueleto, animações), mandíbula para a fala, QA, bíblia válida e a licença comercial de tudo. Devolve o relatório (também em testes/teste_bruto.json). Leva de minutos (rapido) a horas (3D pela IA no processador): peça so_estimar antes.",
             esquema: json!({"type": "object", "properties": {
                 "nivel": {"type": "string", "enum": ["leve", "equilibrado", "qualidade", "maximo"], "description": "padrão: qualidade"},
                 "casos": {"type": "array", "items": {"type": "string", "enum": ["protagonista", "inimigo", "zumbi", "dragao"]}},
-                "testar_na_engine": {"type": "boolean"}}}),
+                "testar_na_engine": {"type": "boolean"},
+                "rapido": {"type": "boolean", "description": "Sem o 3D pela IA (TRELLIS.2): minutos em vez de horas por caso no processador. Padrão: não."},
+                "so_estimar": {"type": "boolean", "description": "Só devolve o tempo estimado nesta máquina, sem rodar."}}}),
             so_leitura: false,
         },
         Ferramenta {
@@ -539,6 +549,22 @@ pub fn lista() -> Vec<Ferramenta> {
             titulo: "Cancelar tarefa da fila",
             descricao: "Cancela uma tarefa que ainda está esperando (pelo id de list_queue). Com limpar: true, tira da lista o que já terminou.",
             esquema: json!({"type": "object", "properties": {"id": {"type": "string"}, "limpar": {"type": "boolean"}}}),
+            so_leitura: false,
+        },
+        Ferramenta {
+            nome: "run_blender_code",
+            titulo: "Fazer por código (Python do Blender)",
+            descricao: "Quando código é o melhor caminho (peça que as ferramentas prontas não fazem, objeto paramétrico, ajuste fino numa malha), mande o seu script Python do Blender: ele roda em segundo plano, em prioridade baixa, com tempo-limite, e o que ficar na cena sai em .glb com uma prévia para você conferir. No código você tem bpy, bmesh, Vector, Matrix, math, PROJETO (a pasta do projeto), SAIDA (o .glb de saída), ENTRADA (o modelo de partida, se pedido, já importado) e exportar_glb(caminho). Use metros, +Z para cima no Blender (sai +Y para cima no glTF) e materiais Principled BSDF. Erro no código volta com a linha para você consertar. O código fica guardado ao lado (.codigo.py) e o resultado entra nos recibos. Depois: generate_3d com entrada para limpar (tamanho, pivô, colisão) e import_to_engine.",
+            esquema: json!({"type": "object", "properties": {
+                "projeto": projeto_opcional(),
+                "codigo": {"type": "string", "description": "O script Python (bpy)."},
+                "saida": {"type": "string", "description": "O .glb de saída, relativo ao projeto (padrão: ai/codigo/<nome>.glb)."},
+                "entrada": {"type": "string", "description": "Modelo do projeto para importar antes do código (editar em vez de começar do zero)."},
+                "nome": {"type": "string"},
+                "descricao": {"type": "string", "description": "O que o código faz (vai no recibo)."},
+                "segundos": {"type": "integer", "minimum": 10, "maximum": 1800, "description": "Tempo-limite (padrão 300)."},
+                "previa": {"type": "boolean"}},
+                "required": ["codigo"]}),
             so_leitura: false,
         },
         Ferramenta {
@@ -784,9 +810,13 @@ pub async fn chamar(f: &Fornalha, nome: &str, a: Value, quem: &str) -> Resultado
             let p = projeto_se_houver(f, a.projeto.as_deref())?;
             let ctx = f.contexto(p.as_ref()).await;
             let sugestao = f.sugestao().await;
+            let det = f.deteccao(false).await;
+            let (recomendado, porque) = niveis::recomendado(det.ram_total_mb, &sugestao);
             Ok(json!({
                 "nivel_sugerido": sugestao.nivel,
                 "motivo": sugestao.motivo,
+                "recomendado": {"nivel": recomendado, "motivo": porque},
+                "niveis": niveis::Nivel::TODOS.iter().map(|n| json!({"id": n, "nome": n.nome(), "faixa": n.faixa(), "placas_exemplo": n.placas_exemplo(), "explicacao": n.explicacao()})).collect::<Vec<_>>(),
                 "nivel_em_uso": f.nivel_em_uso(p.as_ref()).await,
                 "avisos": sugestao.avisos,
                 "funcoes": f.catalogo.funcoes,
@@ -950,6 +980,8 @@ pub async fn chamar(f: &Fornalha, nome: &str, a: Value, quem: &str) -> Resultado
             let id = x.id.ok_or_else(|| Erro::argumento("Diga o id da tarefa (veja list_queue)."))?;
             Ok(json!({"tarefa": crate::fila::cancelar(f, &id)?}))
         }
+        "run_blender_code" => crate::codigo::rodar(f, args(a)?, quem).await,
+        "open_in_engine" => geracao::abrir_na_engine(f, args(a)?).await,
         "check_style" => {
             #[derive(serde::Deserialize, Default)]
             #[serde(default)]

@@ -83,6 +83,57 @@ pub fn system_memory_mb() -> (u64, u64) {
     }
 }
 
+/// Programas abertos que costumam segurar a placa de vídeo (ou a memória) junto com a Fornalha: entra na
+/// mensagem quando a placa fica sem memória (teste noturno de 28/11: a Erethea aberta derrubou o motor de imagem).
+pub async fn programas_que_seguram_a_placa() -> Vec<&'static str> {
+    let mut nomes: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    {
+        let mut cmd = tokio::process::Command::new("tasklist");
+        cmd.args(["/FO", "CSV", "/NH"]);
+        hide_console(&mut cmd);
+        if let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output()).await {
+            nomes = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|l| l.split(',').next())
+                .map(|n| n.trim_matches('"').to_string())
+                .collect();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(dir) = std::fs::read_dir("/proc") {
+            nomes =
+                dir.flatten().filter_map(|e| std::fs::read_to_string(e.path().join("comm")).ok()).map(|n| n.trim().to_string()).collect();
+        }
+    }
+    quem_segura_a_placa(&nomes)
+}
+
+/// Dos nomes de processo, quais são programas conhecidos por usar a placa (sem repetir).
+pub fn quem_segura_a_placa(processos: &[String]) -> Vec<&'static str> {
+    const CONHECIDOS: [(&str, &str); 8] = [
+        ("erethea", "a Erethea Engine"),
+        ("ignis", "o Ignis"),
+        ("blender", "o Blender"),
+        ("brave", "o navegador"),
+        ("chrome", "o navegador"),
+        ("msedge", "o navegador"),
+        ("firefox", "o navegador"),
+        ("godot", "a Godot"),
+    ];
+    let mut achados: Vec<&'static str> = Vec::new();
+    for p in processos {
+        let p = p.to_lowercase();
+        for (chave, nome) in CONHECIDOS {
+            if p.contains(chave) && !achados.contains(&nome) {
+                achados.push(nome);
+            }
+        }
+    }
+    achados
+}
+
 pub fn parse_meminfo(text: &str) -> (u64, u64) {
     let mut total = 0;
     let mut avail = 0;
@@ -154,6 +205,14 @@ mod tests {
         let (t, a) = parse_meminfo("MemTotal:       16303428 kB\nMemFree:  100 kB\nMemAvailable:   12000000 kB\n");
         assert_eq!(t, 15921);
         assert_eq!(a, 11718);
+    }
+
+    #[test]
+    fn nomeia_quem_segura_a_placa() {
+        let lista: Vec<String> =
+            ["erethea-4.8.exe", "Ignis.exe", "brave.exe", "chrome.exe", "fornalha.exe"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(quem_segura_a_placa(&lista), vec!["a Erethea Engine", "o Ignis", "o navegador"]);
+        assert!(quem_segura_a_placa(&["explorer.exe".into()]).is_empty());
     }
 
     #[test]

@@ -528,6 +528,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 .vis-topo { display: flex; gap: 14px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .vis-topo strong { font-family: var(--serifa); font-size: 22px; font-weight: 600; }
 .vitrine { position: relative; }
+.vitrine.clicavel { cursor: pointer; }
+.vitrine.clicavel:hover { box-shadow: inset 0 0 0 1px var(--latao); }
+.acoes-asset { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.acoes-asset .botao { font-size: 11px; padding: 4px 10px; }
+.vis-imagem { display: block; width: 100%; height: calc(100% - 52px); object-fit: contain; }
 .ver-3d { position: absolute; right: 8px; bottom: 8px; z-index: 2; font-size: 11px; padding: 4px 10px; }
 
 /* ===== Estúdio 3D (estação Movimento) ===== */
@@ -565,3 +570,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--l
 @media (max-width: 980px) {
   .estudio { grid-template-columns: 1fr; grid-template-areas: "palco" "tempo" "lado" "rodape" "veredito" "folhas"; }
 }
+
+/* ===== Níveis explicados (Máquina) ===== */
+.niveis-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.nivel-cartao { border: 1px solid var(--rebite); border-radius: var(--raio-painel); padding: 12px 14px; background: var(--bancada); display: grid; gap: 6px; align-content: start; }
+.nivel-cartao.em-uso { border-color: var(--latao); }
+.nivel-cartao strong { font-weight: 640; }
+.nivel-cartao small { color: var(--ferro); font-size: 12px; }
+.nivel-cartao p { margin: 0; font-size: 13px; line-height: 1.45; }
+.nivel-cartao .botao { justify-self: start; font-size: 12px; padding: 4px 10px; }
+.item.recomendado { border: 1px solid color-mix(in srgb, var(--latao) 55%, var(--rebite)); border-radius: var(--raio-painel); padding: 10px 12px; }

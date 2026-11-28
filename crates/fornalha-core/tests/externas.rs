@@ -83,6 +83,11 @@ fn versoes() {
     assert_eq!(externas::ler_versao(Programa::Godot, "4.6.1.stable.official.14d19694e\n"), Some("4.6.1.stable".into()));
     assert_eq!(externas::ler_versao(Programa::Erethea, "Godot Engine v4.8.beta4.erethea\n4.8.beta4.erethea.abc"), Some("4.8.beta4".into()));
     assert_eq!(externas::ler_versao(Programa::Godot, "lixo"), None);
+    // a Erethea 1.0.3 de verdade (teste noturno de 28/11): a versão dela na frente, a da Godot junto
+    let v = externas::ler_versao(Programa::Erethea, "4.8.beta.erethea-1.0.3.140187df1\n").unwrap();
+    assert_eq!(v, "1.0.3 · 4.8.beta");
+    assert_eq!(externas::recurso_da_engine(&v), "4.8");
+    assert_eq!(externas::recurso_da_engine("4.6.1.stable"), "4.6");
 }
 
 #[test]

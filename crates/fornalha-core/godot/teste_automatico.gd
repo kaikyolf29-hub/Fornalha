@@ -154,15 +154,16 @@ func _fotos_do_mapa() -> Array:
 		var soma := 0.0
 		var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 		var quadros := 8 if compat else 24  # no Forward+, a luz global (SDFGI) e a névoa precisam assentar
+		var descarte := floori(quadros / 3.0)
 		for i in quadros:
 			await get_tree().process_frame
-			if i >= quadros / 3:
+			if i >= descarte:
 				soma += Engine.get_frames_per_second()
 		var img := get_viewport().get_texture().get_image()
 		var nome := String(p.name).trim_prefix("Foto_")
 		var caminho := pasta.path_join("mapa_%s.png" % nome)
 		if img and not img.is_empty() and img.save_png(caminho) == OK:
-			fotos.append({"id": nome, "imagem": caminho, "fps": snappedf(soma / float(quadros - quadros / 3), 0.1)})
+			fotos.append({"id": nome, "imagem": caminho, "fps": snappedf(soma / float(quadros - descarte), 0.1)})
 	cam.queue_free()
 	for c in escondidas:
 		if is_instance_valid(c):  # a legenda da cena curta pode ter saído enquanto isso

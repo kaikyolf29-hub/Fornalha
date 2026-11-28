@@ -123,6 +123,7 @@ func _personagem(p: Dictionary) -> String:
 func _mundo(w: Dictionary) -> String:
 	var raiz := Node3D.new()
 	raiz.name = "Mundo"
+	var tem_chao := false
 	if w.has("modelo"):
 		var cena = load(w["modelo"])
 		if cena == null:
@@ -132,6 +133,10 @@ func _mundo(w: Dictionary) -> String:
 			blocos.name = "Blockout"
 			raiz.add_child(blocos)
 			_dono(blocos, raiz)
+			tem_chao = true
+	if not tem_chao:
+		# sem mapa nem blockout: um chão simples, para o jogador não cair no vazio (teste de 28/11)
+		_chao_simples(raiz)
 	var sol := DirectionalLight3D.new()
 	sol.name = "Sol"
 	sol.rotation_degrees = Vector3(-42, -35, 0)
@@ -453,6 +458,34 @@ func _luz_do_mapa(raiz: Node3D, luz: Dictionary, hora: String, hdri: String) -> 
 	ambiente.environment = env
 	raiz.add_child(ambiente)
 	_dono(ambiente, raiz)
+
+
+func _chao_simples(raiz: Node3D) -> void:
+	var lado := 200.0
+	var chao := StaticBody3D.new()
+	chao.name = "ChaoSimples"
+	chao.collision_layer = CAMADA_MUNDO
+	var col := CollisionShape3D.new()
+	col.name = "Colisao"
+	var caixa := BoxShape3D.new()
+	caixa.size = Vector3(lado, 1.0, lado)
+	col.shape = caixa
+	col.position = Vector3(0, -0.5, 0)
+	chao.add_child(col)
+	var malha := MeshInstance3D.new()
+	malha.name = "Piso"
+	var plano := PlaneMesh.new()
+	plano.size = Vector2(lado, lado)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#6b6358")
+	mat.roughness = 0.95
+	plano.material = mat
+	malha.mesh = plano
+	chao.add_child(malha)
+	raiz.add_child(chao)
+	_dono(chao, raiz)
+	_dono(col, raiz)
+	_dono(malha, raiz)
 
 
 func _principal(m: Dictionary, mundo: String, personagens: Dictionary) -> void:

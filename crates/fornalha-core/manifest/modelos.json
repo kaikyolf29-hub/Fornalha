@@ -738,6 +738,16 @@
       "nota": "Roda em qualquer computador, sem placa: monta o modelo a partir da ficha. É o que a Fornalha usa quando o TRELLIS.2 não está liberado ou instalado."
     },
     {
+      "id": "codigo-blender",
+      "nome": "Fazer por código (o script Python da IA rodando no Blender da Fornalha)",
+      "funcao": "3d",
+      "onde": "fornalha",
+      "licenca": "Do estúdio (feito pelo código que a IA escreveu para o projeto, como a Forja)",
+      "url_licenca": "https://github.com/kaikyolf29-hub/Fornalha",
+      "uso_comercial": "sim",
+      "nota": "Mesma base da Forja da Fornalha: o que sai do Blender pelo código do projeto é do estúdio. O código fica guardado ao lado do resultado (.codigo.py) e vai no recibo. Se o código da IA carregar um arquivo de fora do projeto (textura, modelo baixado), esse arquivo precisa de recibo próprio. A página de licença do Blender (blender.org/about/license) não abriu para o agente em 28/11/2026 (403): conferir lá antes da venda."
+    },
+    {
       "id": "biblioteca-fornalha",
       "nome": "Biblioteca de animações da Fornalha (procedural)",
       "funcao": "animacao",

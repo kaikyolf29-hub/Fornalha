@@ -396,6 +396,11 @@ mod nucleo {
         Json(c.fornalha.conversa_ia().ver())
     }
 
+    /// Sinal leve (sem consultar a placa nem os programas): a janela confere a cada poucos segundos.
+    async fn sinal(State(c): State<Canal>) -> Json<Value> {
+        Json(c.fornalha.sinal_de_mudanca())
+    }
+
     /// Canal exclusivo da janela: a mesma API (como "pessoa") + rotas que só a pessoa usa.
     async fn servir_canal_janela(app: AppHandle) {
         let st = app.state::<Estado>();
@@ -406,6 +411,7 @@ mod nucleo {
                 axum::Router::new()
                     .route("/janela/esperar-foco", get(esperar_foco))
                     .route("/janela/info", get(info))
+                    .route("/janela/sinal", get(sinal))
                     .route("/janela/estudio", post(definir_estudio))
                     .route("/janela/ajustes", post(definir_ajustes))
                     .route("/janela/modelo-de-placa", post(modelo_de_placa))

@@ -528,7 +528,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-tocar]");
   if (!b) return;
   const url = await dataUrl(b.dataset.tocar);
-  if (url) { const a = new Audio(url); a.play(); }
+  if (url) { const a = new Audio(url); a.play(); } else abrirArquivo(b.dataset.tocar); // longo demais: o player do sistema
 });
 
 // ---------- Galeria ----------
@@ -543,23 +543,47 @@ async function pintarGaleria() {
   const lista = todos.filter((r) => !filtroGaleria || r.arquivo.startsWith(filtroGaleria + "/"));
   if (!lista.length) { pinta($("galeria"), `<p class="vazio">Nada forjado ainda. Vá até Forjar.</p>`); return; }
   $("galeria")._html = null;
+  const AUDIO = /\.(wav|ogg|mp3|flac)$/i, VIDEO = /\.(mp4|avi|webm|mov)$/i, IMAGEM = /\.(png|jpe?g|webp)$/i;
   $("galeria").innerHTML = lista.map((r, i) => {
     const venda = r.modelo.uso_comercial === "sim";
-    const ver3d = r.arquivo.endsWith(".glb") ? `<button class="botao ver-3d" data-ver3d="${esc(raiz + "/" + r.arquivo)}">Ver em 3D</button>` : "";
-    return `<div class="cartao-asset"><div class="vitrine" id="vit-${i}">${ver3d}${r.arquivo.endsWith(".wav") ? `<button class="botao" data-tocar="${esc(raiz + "/" + r.arquivo)}">Ouvir</button>` : "carregando"}</div>
+    const cheio = raiz + "/" + r.arquivo;
+    // o que um clique faz: 3D no visualizador, imagem grande, áudio tocando; "Abrir" usa o programa do sistema
+    const tipo = r.arquivo.endsWith(".glb") ? "3d" : AUDIO.test(r.arquivo) ? "audio" : VIDEO.test(r.arquivo) ? "video" : IMAGEM.test(r.arquivo) ? "imagem" : "outro";
+    const acoes = [
+      tipo === "3d" ? `<button class="botao" data-ver3d="${esc(cheio)}">Ver em 3D</button>` : "",
+      tipo === "audio" ? `<button class="botao" data-ouvir="${esc(cheio)}" data-vit="vit-${i}">Ouvir</button>` : "",
+      tipo === "imagem" ? `<button class="botao" data-ampliar="${esc(cheio)}">Ampliar</button>` : "",
+      `<button class="botao" data-abrir="${esc(cheio)}" title="Abre no programa do sistema">Abrir</button>`,
+    ].join("");
+    return `<div class="cartao-asset"><div class="vitrine clicavel" id="vit-${i}" data-tipo="${tipo}" data-caminho="${esc(cheio)}" title="Clique para ver">${tipo === "audio" ? "♪ áudio" : tipo === "video" ? "▶ vídeo" : "carregando"}</div>
       <div class="info"><strong>${esc(nomeArquivo(r.arquivo))}</strong><small>${esc(r.modelo.nome)}</small>
-      <span><span class="selo ${venda ? "venda" : "teste"}">${venda ? "Pode vender" : esc(r.modelo.licenca)}</span>${foraDoGuia.has(r.arquivo) ? ` <span class="selo teste">Fora do guia</span>` : ""}</span></div></div>`;
+      <span><span class="selo ${venda ? "venda" : "teste"}">${venda ? "Pode vender" : esc(r.modelo.licenca)}</span>${foraDoGuia.has(r.arquivo) ? ` <span class="selo teste">Fora do guia</span>` : ""}</span>
+      <div class="acoes-asset">${acoes}</div></div></div>`;
   }).join("");
   lista.forEach(async (r, i) => {
     const el = $("vit-" + i);
-    if (!el || r.arquivo.endsWith(".wav")) return;
-    let alvo = null;
-    if (r.arquivo.endsWith(".png")) alvo = r.arquivo;
-    else if (r.arquivo.endsWith(".glb")) alvo = r.arquivo.replace(/\.glb$/, ".previa.png");
-    else if (/\.(mp4|avi)$/.test(r.arquivo)) { el.innerHTML = `<button class="botao" data-abrir="${esc(raiz + "/" + r.arquivo)}">Abrir vídeo</button>`; return; }
-    const url = alvo ? await dataUrl(raiz + "/" + alvo) : null;
-    el.innerHTML = url ? `<img src="${url}" alt="">` : "sem prévia";
+    if (!el || el.dataset.tipo === "audio" || el.dataset.tipo === "video" || el.dataset.tipo === "outro") {
+      if (el && el.dataset.tipo === "outro") el.textContent = "sem prévia";
+      return;
+    }
+    const alvo = el.dataset.tipo === "imagem" ? r.arquivo : r.arquivo.replace(/\.glb$/, ".previa.png");
+    const url = await dataUrl(raiz + "/" + alvo);
+    el.innerHTML = url ? `<img src="${url}" alt="">` : (el.dataset.tipo === "3d" ? "sem prévia — clique para ver em 3D" : "sem prévia");
   });
+}
+async function ampliarImagem(caminho) {
+  const url = await dataUrl(caminho);
+  if (!url) return abrirArquivo(caminho); // grande demais para a janela: abre no programa do sistema
+  $("vis-imagem-nome").textContent = nomeArquivo(caminho);
+  $("vis-imagem-img").src = url;
+  $("vis-imagem").showModal();
+}
+async function ouvirAudio(caminho, vitrine) {
+  const url = await dataUrl(caminho);
+  if (!url) return abrirArquivo(caminho); // música longa passa do limite da prévia: toca no player do sistema
+  const el = vitrine && $(vitrine);
+  if (el) { el.innerHTML = `<audio controls autoplay src="${url}"></audio>`; return; }
+  new Audio(url).play();
 }
 let foraDoGuia = new Set();
 $("conferir-estilo").addEventListener("click", async () => {
@@ -572,7 +596,19 @@ $("conferir-estilo").addEventListener("click", async () => {
     pintarGaleria();
   } catch (err) { mensagem(err.message, err.codigo === "sem_paleta" ? "alerta" : "erro"); }
 });
-$("galeria").addEventListener("click", (e) => { const b = e.target.closest("[data-ver3d]"); if (b) abrirVisualizador(b.dataset.ver3d); });
+$("galeria").addEventListener("click", (e) => {
+  const b3 = e.target.closest("[data-ver3d]"); if (b3) return abrirVisualizador(b3.dataset.ver3d);
+  const bi = e.target.closest("[data-ampliar]"); if (bi) return ampliarImagem(bi.dataset.ampliar);
+  const ba = e.target.closest("[data-ouvir]"); if (ba) return ouvirAudio(ba.dataset.ouvir, ba.dataset.vit);
+  const v = e.target.closest(".vitrine.clicavel");
+  if (!v || e.target.closest("audio")) return;
+  const c = v.dataset.caminho;
+  if (v.dataset.tipo === "3d") abrirVisualizador(c);
+  else if (v.dataset.tipo === "imagem") ampliarImagem(c);
+  else if (v.dataset.tipo === "audio") ouvirAudio(c, v.id);
+  else abrirArquivo(c);
+});
+$("vis-imagem-fechar").addEventListener("click", () => $("vis-imagem").close());
 $("filtros-galeria").addEventListener("click", (e) => { const b = e.target.closest("[data-filtro]"); if (b) { filtroGaleria = b.dataset.filtro; pintarGaleria(); } });
 
 // ---------- Movimento ----------
@@ -701,11 +737,12 @@ $("mov-banco").addEventListener("click", async (e) => {
 let ultimoTeste = null;
 function pintarTestar() {
   const prog = (estado && estado.programas) || {};
-  const quer = biblia && biblia.engine === "erethea" ? "erethea" : "godot";
+  // a Erethea é a engine de todo projeto; a Godot só num projeto feito para ela (ou de reserva)
+  const quer = biblia && biblia.engine === "godot" ? "godot" : "erethea";
   const e = prog[quer] || {};
   const outra = prog[quer === "godot" ? "erethea" : "godot"] || {};
-  pinta($("motor"), `<div><strong>${esc(e.nome || "Engine")}${e.achado ? " " + esc(e.versao || "") : ""}</strong>
-    <small>${e.achado ? esc(e.caminho) : outra.achado ? `Não encontrada; a Fornalha usa a ${esc(outra.nome)} (o projeto abre igual nas duas).` : "Nenhuma engine encontrada: instale a Godot ou a Erethea, ou escolha o executável em Máquina."}</small></div>
+  pinta($("motor"), `<div><strong>${esc(e.nome || "Erethea Engine")}${e.achado ? " " + esc(e.versao || "") : ""}</strong>
+    <small>${e.achado ? esc(e.caminho) : outra.achado ? `Não encontrada; por enquanto a Fornalha usa a ${esc(outra.nome)} de reserva (o projeto abre igual nas duas).` : "A Erethea Engine não foi encontrada: baixe em Máquina → Programas, ou escolha o executável lá."}</small></div>
     <span class="selo ${e.achado || outra.achado ? "venda" : "erro"}">${e.achado || outra.achado ? "Pronta" : "Falta a engine"}</span>`);
   if (ultimoTeste) mostrarTeste(ultimoTeste);
 }
@@ -719,7 +756,16 @@ async function acaoEngine(botao, nome, args) {
 }
 $("montar").addEventListener("click", async () => {
   const r = await acaoEngine($("montar"), "import_to_engine", {});
-  if (r) mensagem(`Cenas montadas na ${r.engine}: ${r.cenas.length} cenas.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}`);
+  if (!r) return;
+  const cenas = Array.isArray(r.cenas) ? r.cenas.length : 0;
+  mensagem(`Cenas montadas na ${r.engine}${cenas ? ": " + cenas + " cenas" : ""}. Abrindo a engine com o projeto…${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}`);
+  // montar deixa o jogo pronto no disco; a engine abre para a pessoa ver (se já está aberta, não abre outra)
+  try { const a = await ferramenta("open_in_engine", {}); if (a.ja_estava) mensagem(`A ${a.engine} já está aberta neste projeto: as cenas novas aparecem nela.`); }
+  catch (err) { mensagem(err.message, "erro"); }
+});
+$("abrir-engine").addEventListener("click", async () => {
+  const a = await acaoEngine($("abrir-engine"), "open_in_engine", {});
+  if (a) mensagem(a.ja_estava ? `A ${a.engine} já está aberta neste projeto.` : `Abrindo a ${a.engine} com o projeto.`);
 });
 $("rodar-teste").addEventListener("click", async () => {
   const r = await acaoEngine($("rodar-teste"), "run_test", { video: true });
@@ -832,6 +878,14 @@ async function pintarMaquina() {
   pintarPacotes();
   $("nivel-maquina").value = (info && info.nivel_da_maquina) || "auto";
   const emUso = niveis.nivel_em_uso;
+  // cada nível explicado, o recomendado desta máquina marcado e o que está em uso
+  const rec = niveis.recomendado || {};
+  pinta($("recomendado-nivel"), rec.nivel ? `<div class="item recomendado"><div><strong>Recomendado para esta máquina: ${esc(NOME_NIVEL[rec.nivel])}</strong><small>${esc(rec.motivo || "")}</small></div>
+    <div class="lado">${rec.nivel === emUso ? `<span class="selo venda">Em uso</span>` : `<button class="botao quente" data-usar-nivel="${esc(rec.nivel)}">Usar o recomendado</button>`}</div></div>` : "");
+  pinta($("niveis-cartoes"), (niveis.niveis || []).map((n) => `<div class="nivel-cartao ${n.id === emUso ? "em-uso" : ""}">
+    <strong>${esc(n.nome)}${n.id === rec.nivel ? ` <span class="selo cobre">recomendado</span>` : ""}${n.id === emUso ? ` <span class="selo venda">em uso</span>` : ""}</strong>
+    <small>Placa de referência: ${esc(n.faixa)} (${esc(n.placas_exemplo)})</small><p>${esc(n.explicacao)}</p>
+    ${n.id === emUso ? "" : `<button class="botao" data-usar-nivel="${esc(n.id)}">Usar ${esc(n.nome)}</button>`}</div>`).join(""));
   const cab = `<thead><tr><th>Função</th>${niveis.tabela.map((l) => `<th class="${l.nivel === emUso ? "em-uso" : ""}">${esc(l.nome)}<small>${esc(l.faixa)}</small></th>`).join("")}</tr></thead>`;
   const linhas = niveis.funcoes.map((f) => `<tr><th>${esc(f.nome)}</th>${niveis.tabela.map((l) => {
     const e = l.funcoes.find((x) => x.funcao === f.id), cls = l.nivel === emUso ? "em-uso" : "";
@@ -955,11 +1009,25 @@ $("comfyui").addEventListener("click", async (e) => {
 $("bruto-rodar").addEventListener("click", async (e) => {
   const b = e.target;
   const nivel = $("bruto-nivel").value;
+  const rapido = $("bruto-modo").value === "rapido";
   b.disabled = true;
-  $("bruto-situacao").textContent = "Rodando… (vários minutos; dá para continuar usando a Fornalha)";
   pinta($("bruto-resultado"), "");
   try {
-    const r = await ferramenta("run_brute_test", { nivel });
+    const est = await ferramenta("run_brute_test", { nivel, rapido, so_estimar: true });
+    const tempo = est.minutos >= 90 ? `${(est.minutos / 60).toFixed(1).replace(".", ",")} h` : `${Math.max(1, Math.round(est.minutos))} min`;
+    if (!confirm(`O Teste Bruto deve levar cerca de ${tempo} nesta máquina (${est.como}). Começar agora?`)) {
+      $("bruto-situacao").textContent = `Não comecei. Estimativa: cerca de ${tempo} (${est.como}).`;
+      b.disabled = false;
+      return;
+    }
+    const comeco = Date.now();
+    $("bruto-situacao").textContent = `Rodando… estimativa de ${tempo}; dá para continuar usando a Fornalha.`;
+    const relogio = setInterval(() => {
+      const min = Math.round((Date.now() - comeco) / 60000);
+      $("bruto-situacao").textContent = `Rodando há ${min} min (estimativa de ${tempo}); dá para continuar usando a Fornalha.`;
+    }, 30000);
+    let r;
+    try { r = await ferramenta("run_brute_test", { nivel, rapido }); } finally { clearInterval(relogio); }
     const linhas = (r.casos || []).map((c) => `<div class="item"><div><strong>${c.passou ? "✓" : "✗"} ${esc(c.titulo)}</strong>`
       + `<small>${Math.round(c.segundos)} s${c.erro ? " — " + esc(c.erro) : ""}</small>`
       + (c.passou ? "" : `<small class="mono">${esc((c.verificacoes || []).filter((v) => !v.ok).map((v) => v.nome + ": " + v.detalhe).join(" | "))}</small>`)
@@ -1004,6 +1072,11 @@ $("programas").addEventListener("click", async (e) => {
   if (!caminho) return;
   try { await api("POST", "/janela/ajustes", { programa: { nome: b.dataset.programa, caminho } }); mensagem("Programa salvo."); carregar("maquina"); }
   catch (err) { mensagem(err.message, "erro"); }
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-usar-nivel]");
+  if (!b) return;
+  try { await api("POST", "/janela/ajustes", { nivel: b.dataset.usarNivel }); mensagem(`Esta máquina agora usa o nível ${NOME_NIVEL[b.dataset.usarNivel]}.`); carregar("maquina"); } catch (err) { mensagem(err.message, "erro"); }
 });
 $("nivel-maquina").addEventListener("change", async (e) => {
   try { await api("POST", "/janela/ajustes", { nivel: e.target.value }); mensagem("Nível desta máquina salvo."); carregar("maquina"); } catch (err) { mensagem(err.message, "erro"); }
@@ -1130,3 +1203,14 @@ $("abrir-registros").addEventListener("click", () => abrirPasta("registros"));
 // ---------- começo ----------
 irPara("projeto");
 document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(estacao); });
+// o que muda por fora da janela (a IA pelo MCP, a API, a linha de comando baixando um programa) aparece
+// sozinho: um sinal leve a cada 10 s, só com a janela à vista e sem nada da pessoa em andamento
+let ultimoSinal = null;
+setInterval(async () => {
+  if (document.hidden || document.querySelector("button:disabled[data-trabalhando], .botao:disabled")) return;
+  try {
+    const s = JSON.stringify(await api("GET", "/janela/sinal"));
+    if (ultimoSinal !== null && s !== ultimoSinal) carregar(estacao);
+    ultimoSinal = s;
+  } catch (_) { /* a janela segue; tenta de novo no próximo */ }
+}, 10000);

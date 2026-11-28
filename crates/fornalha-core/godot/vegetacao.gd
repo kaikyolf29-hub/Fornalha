@@ -9,5 +9,5 @@ extends MultiMeshInstance3D
 func _ready() -> void:
 	if multimesh == null or transformacoes.size() < 12:
 		return
-	multimesh.instance_count = transformacoes.size() / 12
+	multimesh.instance_count = floori(transformacoes.size() / 12.0)
 	multimesh.buffer = transformacoes

@@ -203,9 +203,9 @@
     <!-- ===== Testar ===== -->
     <section id="est-testar" class="estacao" hidden>
       <h1>Testar</h1>
-      <p class="lead">Leva os assets para a engine, monta as cenas com o código do jogo e roda o teste: o jogador anda, pula e ataca sozinho.</p>
+      <p class="lead">Leva os assets para a engine, monta as cenas com o código do jogo e abre a engine com o projeto. O teste roda o jogo sozinho: o jogador anda, pula e ataca.</p>
       <section class="painel motor-linha" id="motor"></section>
-      <div class="acoes"><button class="botao" id="montar">Montar na engine</button><button class="botao quente" id="rodar-teste">Rodar teste</button></div>
+      <div class="acoes"><button class="botao" id="montar" title="Monta as cenas do jogo e abre a engine com o projeto">Montar na engine</button><button class="botao" id="abrir-engine" title="Abre o editor da engine com este projeto">Abrir na engine</button><button class="botao quente" id="rodar-teste">Rodar teste</button></div>
       <div id="resultado-teste"></div>
     </section>
 
@@ -256,9 +256,9 @@
       </section>
       <section class="painel">
         <div class="titulo-painel"><h2>Teste de Fogo</h2></div>
-        <p class="nota" style="margin:0 0 10px">Roda o Teste Bruto nesta máquina: num projeto novo, gera o protagonista completo, um inimigo armado e um dragão, monta o jogo na engine e confere tudo (glTF, esqueleto, animações, QA e licenças). Leva vários minutos.</p>
+        <p class="nota" style="margin:0 0 10px">Roda o Teste Bruto nesta máquina: num projeto novo, gera o protagonista completo, um inimigo armado e um dragão, monta o jogo na engine e confere tudo (glTF, esqueleto, animações, QA e licenças). Antes de começar, a Fornalha diz quanto tempo deve levar aqui. O modo rápido pula o 3D pela IA, que no processador leva horas por personagem.</p>
         <div class="lista"><div class="item"><div><strong>Nível do teste</strong><small id="bruto-situacao">Use Qualidade ou Máximo para o teste completo.</small></div>
-          <div class="lado"><select id="bruto-nivel"><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option><option value="equilibrado">Equilibrado</option><option value="leve">Leve</option></select>
+          <div class="lado"><select id="bruto-modo" title="Rápido: sem o 3D pela IA (minutos). Completo: com ele (no processador, horas)."><option value="rapido">Rápido</option><option value="completo">Completo</option></select><select id="bruto-nivel"><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option><option value="equilibrado">Equilibrado</option><option value="leve">Leve</option></select>
           <button class="botao" id="bruto-rodar">Rodar o Teste Bruto</button></div></div></div>
         <div id="bruto-resultado" class="lista"></div>
       </section>
@@ -273,8 +273,10 @@
             <select id="nivel-maquina"><option value="auto">Pela placa</option><option value="leve">Leve</option><option value="equilibrado">Equilibrado</option><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option></select>
           </label>
         </div>
+        <div id="recomendado-nivel"></div>
+        <div class="niveis-cartoes" id="niveis-cartoes"></div>
         <div class="rolagem"><table class="tabela" id="tabela-niveis"></table></div>
-        <p class="nota">Passe o mouse no traço para ver por que nenhum modelo serviu naquele nível.</p>
+        <p class="nota">A tabela mostra o modelo de cada função em cada nível. Passe o mouse no traço para ver por que nenhum modelo serviu naquele nível.</p>
       </section>
     </section>
 
@@ -327,6 +329,10 @@
     <model-viewer id="vis-modelo" camera-controls auto-rotate auto-rotate-delay="1500" rotation-per-second="18deg" shadow-intensity="1.1"
       shadow-softness="0.8" exposure="1.05" tone-mapping="aces" environment-image="neutral" autoplay interaction-prompt="none"></model-viewer>
     <p class="nota">Arraste para girar, role para aproximar. O que você vê é o arquivo que vai para a engine.</p>
+  </dialog>
+<dialog id="vis-imagem" class="visualizador">
+    <div class="vis-topo"><strong id="vis-imagem-nome"></strong><button class="botao" id="vis-imagem-fechar">Fechar</button></div>
+    <img id="vis-imagem-img" class="vis-imagem" alt="">
   </dialog>
 <script src="app.js"></script>
   <script type="module" src="estudio.js"></script>

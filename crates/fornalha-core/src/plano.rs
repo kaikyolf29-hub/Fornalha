@@ -175,6 +175,9 @@ async fn plano_pelo_cerebro(f: &Fornalha, cerebro: &crate::cerebro_api::Cerebro,
         "Você é o diretor de produção de um estúdio de jogos e coordena as ferramentas da Fornalha. \
          Transforme o pedido em passos, na ordem certa (mundo e personagens antes de montar na engine; testar por último). \
          Use só as ferramentas da lista e só os argumentos de cada uma; não invente caminhos de arquivo. \
+         Todo passo leva os argumentos que dizem o que fazer: create_character com nome, papel e descricao (e arma, \
+         quando tiver); generate_3d com tipo (arma ou objeto) e pedido (o que é, cores e material). \
+         Não ponha generate_animation para um personagem novo: o create_character já faz as animações. \
          Não inclua o argumento \"projeto\". Responda só o JSON.\nFerramentas: {}",
         serde_json::to_string(&ferramentas).unwrap_or_default()
     );
@@ -226,6 +229,11 @@ pub fn sanear(passos: Vec<Value>, pedido: &str, raiz: &std::path::Path, avisos: 
                 tirados.push(k);
             }
         }
+        // passo vazio (o Gemini mandou create_character e generate_3d com "argumentos": {} no teste de 28/11):
+        // sem o mínimo, o pedido da pessoa vira a descrição
+        if let Some(preenchido) = preencher_minimo(&nome, &mut args, pedido) {
+            avisos.push(format!("O passo {nome} veio sem {preenchido}: usei o pedido como {preenchido}."));
+        }
         for obrig in esquema["required"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_str()) {
             if args.contains_key(obrig) {
                 continue;
@@ -250,6 +258,30 @@ pub fn sanear(passos: Vec<Value>, pedido: &str, raiz: &std::path::Path, avisos: 
         saida.push(s);
     }
     saida
+}
+
+/// Argumentos sem os quais o passo não faz o que a pessoa pediu: (ferramenta, basta um destes, o que entra
+/// com o pedido quando falta).
+const MINIMOS: [(&str, &[&str], &str); 2] = [
+    ("create_character", &["descricao", "nome", "papel", "tipo", "imagem"], "descricao"),
+    ("generate_3d", &["pedido", "modelo", "pecas", "imagem", "entrada"], "pedido"),
+];
+
+/// Põe o pedido no argumento mínimo que faltou; devolve o nome dele quando pôs.
+fn preencher_minimo(ferramenta: &str, args: &mut serde_json::Map<String, Value>, pedido: &str) -> Option<&'static str> {
+    let (_, basta, entra) = MINIMOS.iter().find(|(f, _, _)| *f == ferramenta)?;
+    let cheio = |v: &Value| v.as_str().is_none_or(|t| !t.trim().is_empty()) && !v.is_null();
+    if basta.iter().any(|k| args.get(*k).is_some_and(cheio)) {
+        return None;
+    }
+    args.insert(entra.to_string(), json!(pedido.chars().take(400).collect::<String>()));
+    if ferramenta == "generate_3d" && !args.contains_key("tipo") {
+        let t = sem_acento(pedido);
+        let arma =
+            forja::ARMAS.iter().any(|a| t.contains(a)) || ["martelo", "espada", "machado", "arco", "adaga"].iter().any(|a| t.contains(a));
+        args.insert("tipo".into(), json!(if arma { "arma" } else { "objeto" }));
+    }
+    Some(entra)
 }
 
 /// O que as regras acharam no pedido e o cérebro esqueceu (ferramenta que nem

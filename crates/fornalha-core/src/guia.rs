@@ -101,7 +101,12 @@ Este jogo é feito pela IA (você) com duas ferramentas que trabalham juntas:
    quatro vistas; diga o tamanho real em `altura_m`. Para acertar uma forma exata (lâmina, cabo, guarda)
    ou sem o 3D pela IA instalado, monte por peças (`pecas`: caixa com chanfro, cilindro, esfera, torno
    pelo perfil, extrusão do contorno com gume, tubo por pontos; `materiais` com cor e tipo) olhando a
-   imagem, passe `referencia` e ajuste até ficar perto. **Mundo**: escreva o plano do mapa
+   imagem, passe `referencia` e ajuste até ficar perto. **Fazer por código**: quando o seu código é o
+   melhor caminho (peça paramétrica, ajuste fino numa malha, algo que as ferramentas prontas não fazem),
+   mande o script Python do Blender em `run_blender_code` (bpy, PROJETO, SAIDA, ENTRADA): ele roda em
+   segundo plano com tempo-limite, devolve a prévia para você conferir e o erro com a linha; o código fica
+   guardado ao lado e entra no recibo. Mantenha a coerência com o projeto (paleta e escala da bíblia,
+   metros, o esqueleto do contrato para personagens). **Mundo**: escreva o plano do mapa
    e use `generate_map` (relevo, rio, estradas, vila, masmorra, vegetação, luz da hora; olhe o `mapa.png`,
    as medidas e as fotos de cada região no `run_test`); a vila usa as casas que você montou
    (`regioes[].casas`); `generate_blockout` só para um teste rápido.

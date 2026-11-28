@@ -300,9 +300,9 @@ func _osso_no_tempo(a: Animation, prefixo: String, osso: int, t: float) -> Trans
 		var tp := a.find_track(caminho, Animation.TYPE_POSITION_3D)
 		if tp >= 0:
 			pos = a.position_track_interpolate(tp, t)
-		var tr := a.find_track(caminho, Animation.TYPE_ROTATION_3D)
-		if tr >= 0:
-			rot = a.rotation_track_interpolate(tr, t)
+		var trilha := a.find_track(caminho, Animation.TYPE_ROTATION_3D)
+		if trilha >= 0:
+			rot = a.rotation_track_interpolate(trilha, t)
 		var te := a.find_track(caminho, Animation.TYPE_SCALE_3D)
 		if te >= 0:
 			esc = a.scale_track_interpolate(te, t)

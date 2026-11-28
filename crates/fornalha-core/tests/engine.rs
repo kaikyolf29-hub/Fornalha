@@ -255,6 +255,36 @@ async fn mapa_da_bancada_na_engine_com_chao_de_verdade() {
     assert_eq!(cc["jogador_voltou"], true, "o controle volta ao jogador");
 }
 
+#[tokio::test]
+async fn sem_mapa_nem_blockout_o_jogo_ganha_um_chao_simples() {
+    // teste noturno de 28/11: só o personagem, sem mundo → o jogador caía até y = −490
+    let (Some(blender), Some(godot)) = (externas::achar_para_teste(Programa::Blender).await, achar_engine().await) else {
+        eprintln!("Blender ou Godot/Erethea não encontrados: teste pulado");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let p = projeto::criar(&NovoProjeto { nome: "Sem Mundo".into(), ..Default::default() }, tmp.path()).unwrap();
+    let raiz = p.raiz.clone();
+    let arq = raiz.join("Characters/aren/aren.glb");
+    forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "personagem", "saida": arq, "previa": false, "personagem": {"id": "aren", "tipo": "humano", "arma": "espada"}}),
+        Duration::from_secs(600),
+    )
+    .await
+    .unwrap();
+    engine::preparar_projeto(&p, godot.versao.as_deref().unwrap_or("")).unwrap();
+    engine::escrever_manifesto(&raiz, None, false).unwrap();
+    let montado = engine::montar(&godot, &raiz).await.unwrap();
+    assert_eq!(montado["erros_da_engine"], json!([]), "{montado}");
+    let mundo = std::fs::read_to_string(raiz.join("World/mundo.tscn")).unwrap();
+    assert!(mundo.contains("ChaoSimples"), "o mundo sem mapa ganhou o chão simples");
+    let op = OpcoesTeste { segundos: 6.0, sem_janela: true, sem_placa: true, video: false };
+    let rel = engine::testar(&godot, &raiz, &tmp.path().join("teste"), &op).await.unwrap();
+    assert_eq!(rel["jogador"]["caiu_do_mapa"], false, "{}", rel["jogador"]);
+}
+
 async fn achar_engine() -> Option<externas::Achado> {
     match externas::achar_para_teste(Programa::Erethea).await {
         Some(e) => Some(e),

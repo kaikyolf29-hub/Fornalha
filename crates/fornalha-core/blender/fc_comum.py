@@ -283,10 +283,16 @@ def exportar_glb(caminho, selecionados=None, animacoes=True, imagens=None):
                     bmesh.ops.delete(bm, geom=soltas, context="EDGES")
                     bm.to_mesh(o.data)
                 bm.free()
+    # grava num arquivo escondido ao lado e troca de uma vez: com o editor da Erethea aberto, ele
+    # importava o glb pela metade (teste noturno de 28/11); a engine não olha arquivo que começa com "."
+    pasta, nome = os.path.split(os.path.abspath(caminho))
+    temporario = os.path.join(pasta, "." + nome + ".parte.glb")
+    opcoes["filepath"] = temporario
     # Algumas opções mudam de nome entre versões: tira a que o exportador não conhece e tenta de novo.
     for _ in range(len(opcoes)):
         try:
             bpy.ops.export_scene.gltf(**opcoes)
+            os.replace(temporario, caminho)
             return os.path.getsize(caminho)
         except TypeError as e:
             texto = str(e)

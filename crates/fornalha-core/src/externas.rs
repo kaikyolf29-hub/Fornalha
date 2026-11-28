@@ -263,7 +263,12 @@ pub fn ler_versao(programa: Programa, saida: &str) -> Option<String> {
                             }
                         }
                         if v.len() >= 2 {
-                            return Some(v.join("."));
+                            let base = v.join(".");
+                            // "4.8.beta.erethea-1.0.3.140187df1": a versão da própria Erethea vem na frente
+                            return Some(match versao_da_erethea(saida).filter(|_| programa == Programa::Erethea) {
+                                Some(propria) => format!("{propria} · {base}"),
+                                None => base,
+                            });
                         }
                     }
                 }
@@ -273,8 +278,17 @@ pub fn ler_versao(programa: Programa, saida: &str) -> Option<String> {
     }
 }
 
-/// "4.6.1.stable" → "4.6" (vai em config/features do project.godot).
+/// "...erethea-1.0.3.abc" → "1.0.3".
+fn versao_da_erethea(saida: &str) -> Option<String> {
+    let resto = &saida[saida.find("erethea-")? + "erethea-".len()..];
+    let partes: Vec<&str> =
+        resto.split(['.', ' ', '\n']).take(3).take_while(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())).collect();
+    (partes.len() >= 2).then(|| partes.join("."))
+}
+
+/// "4.6.1.stable" → "4.6" (vai em config/features do project.godot); na Erethea, "1.0.3 · 4.8.beta" → "4.8".
 pub fn recurso_da_engine(versao: &str) -> String {
+    let versao = versao.rsplit(" · ").next().unwrap_or(versao);
     let p: Vec<&str> = versao.split('.').take(2).collect();
     if p.len() == 2 && p.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())) {
         p.join(".")

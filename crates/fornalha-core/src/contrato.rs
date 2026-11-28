@@ -236,6 +236,14 @@ pub fn contrato(p: &Projeto) -> Value {
         })
         .collect();
     let mapa = raiz.join("World/mapa/mapa.json");
+    // as regiões do mapa gerado (floresta, lago, masmorra…), além das áreas da bíblia
+    let info_do_mapa: Value = std::fs::read(&mapa).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let regioes: Vec<Value> = info_do_mapa["regioes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| json!({"id": r["id"], "nome": r["nome"], "tipo": r["tipo"], "centro_xz": r["centro"], "raio_m": r["raio_m"]}))
+        .collect();
     let render = b.guia_visual.extras.get("render").and_then(Value::as_str).unwrap_or("realista");
     json!({
         "formato": FORMATO,
@@ -267,7 +275,8 @@ pub fn contrato(p: &Projeto) -> Value {
             "personagens_no_disco": no_disco,
             "objetos_no_disco": objetos_no_disco(raiz),
             "mapa": {"arquivo": "World/mapa/mapa.json", "existe": mapa.is_file(),
-                     "areas": b.mundo.areas.iter().map(|a| json!({"id": a.id, "nome": a.nome, "tipo": a.tipo})).collect::<Vec<_>>()},
+                     "areas": b.mundo.areas.iter().map(|a| json!({"id": a.id, "nome": a.nome, "tipo": a.tipo})).collect::<Vec<_>>(),
+                     "regioes_do_mapa": regioes, "tamanho_m": info_do_mapa["tamanho_m"], "spawn_jogador": info_do_mapa["spawn_jogador"]},
             "estilo": {"render": render, "paleta": b.guia_visual.paleta, "texto_de_estilo": b.guia_visual.texto_de_estilo,
                        "evitar": b.guia_visual.evitar, "camera": b.conceito.camera},
             "criterios": [
@@ -279,7 +288,7 @@ pub fn contrato(p: &Projeto) -> Value {
                  "como_medir": "nomes das trilhas = esqueletos.<tipo>.ossos; depois check_motion na Fornalha (dedos, tremedeira, pé no chão)"},
                 {"id": "objetos_presentes", "cobra": "os objetos e armas feitos estão na cena ou na mão de quem usa",
                  "como_medir": "nós da cena contra objetos_no_disco"},
-                {"id": "mapa_montado", "cobra": "as áreas da bíblia aparecem e o chão cobre o mapa (sem buraco nem personagem caindo)",
+                {"id": "mapa_montado", "cobra": "as áreas da bíblia e as regioes_do_mapa aparecem e o chão cobre o mapa (sem buraco nem personagem caindo)",
                  "como_medir": "montar.gd (ou run_script) e take_screenshot de cima; run_test com --agent-test"},
                 {"id": "estilo", "cobra": "as cores da captura ficam na paleta do guia visual e o render é o pedido (realista ou anime)",
                  "como_medir": "take_screenshot da Erethea → check_style da Fornalha com o arquivo da captura (mede quanto está na paleta)"},

@@ -42,6 +42,60 @@ Só melhorar o que a pessoa vê; o que já funciona fica como está.
 - **Versão visível na janela:** todo instalador sai como 0.1.0, e o reinstalador só diz "Já instalado". Mostrar
   na janela (Ajustes e rodapé) a versão com a data e o código da compilação, para a pessoa saber se atualizou.
 
+### Rodada da tarde (28/11): o que o teste noturno achou para a Fornalha, e os pedidos novos do criador
+Os relatórios do teste noturno (PC do criador: Ryzen 5 5500, RX 580 8 GB, 16 GB de RAM, Erethea 1.0.3) vieram
+em duas partes; a parte da Erethea o criador já levou para o chat dela. Feito aqui (testes verdes no Linux; o
+que depende do PC está em "falta provar"):
+- **Memória num PC de 16 GB:** antes do 3D no processador a Fornalha solta a memória do ComfyUI (`/free`) e
+  confere a RAM livre (precisa de ~9 GB; com menos, diz quanto há e o que fechar); depois do 3D solta de novo
+  para o Blender. O humano realista também solta antes e, se o Blender cair por falta de memória, solta o
+  motor de imagem e tenta mais uma vez. Se ainda falhar, **não finge**: o aviso diz "o humano realista NÃO
+  saiu" e a resposta traz `rebaixado` (pedido, o que saiu, o motivo); o Teste Bruto reprova
+  "saiu o nível pedido".
+- **3D pela IA parado no 1º passo (1 h 40 min no Ryzen):** vigia do 1º passo (30 min; lê as barras do
+  registro do ComfyUI, que gira, comparando pelo texto): se nada fechar, interrompe e explica (memória livre
+  agora, o que fechar, as outras saídas). Interrompido/cancelado agora diz "interrompido", e o item diz que
+  o 3D pela IA falhou e por quê, não "não há 3D pela IA aqui". O `comfyui.log` sai sem buffer
+  (`PYTHONUNBUFFERED`), com o andamento. CI novo **"Ritmo do 3D no processador"**: mede os passos da 1ª etapa
+  na máquina do CI com as instruções do servidor e imitando um Zen 3 (`ATEN_CPU_CAPABILITY=avx2`,
+  `ONEDNN_MAX_CPU_ISA=AVX2`), para separar "processador sem AVX-512/VNNI" de "memória trocando com o disco".
+- **Placa sem memória:** a mensagem diz quem está aberto segurando a placa (Erethea, Ignis, navegador).
+- **Teste Bruto:** modo **rápido** (sem o 3D pela IA: minutos em vez de horas) e a **estimativa de tempo
+  nesta máquina antes de começar** (janela: escolha Rápido/Completo e confirme; CLI `--rapido`, `--so-estimar`).
+  `create_character` ganhou `sem_3d_pela_ia`.
+- **`check_motion` e `edit_motion` devolvem `regras_do_corpo`.** O **contrato da engine se refaz sozinho**
+  depois de create_character, generate_3d, generate_map, generate_blockout, import_to_engine, movimento,
+  roupa e esqueleto, e traz as **regiões do mapa** (`regioes_do_mapa`, tamanho, spawn).
+- **Cérebro por API:** pedido com no máximo 4 min (era 10), três novas tentativas no 429/503 (5, 15 e 45 s);
+  o plano não sai mais com passo vazio (create_character ganha a descrição do pedido; generate_3d, o pedido e o
+  tipo) e o cérebro é instruído sobre os argumentos de cada um. A ficha escrita por API vira arquivo
+  (`<id>.ficha.json`) **com recibo** (claude-api / gemini-api).
+- **Janela:** confere um sinal leve a cada 10 s (só visível, sem consultar a placa) e se pinta de novo quando
+  algo muda pela API, MCP ou linha de comando. Versão da Erethea **"1.0.3 · 4.8.beta"** (a dela e a da Godot,
+  como o criador gosta). Estação Testar com a Erethea como engine principal.
+- **Chão:** sem mapa nem blockout, o `import_to_engine` monta um chão simples de 200 m e avisa.
+- **Pequenos:** motor de imagem (sd-cli) em prioridade baixa; o nome do item sai do pedido e não sobrescreve o
+  anterior (`bau-madeira-escura_conceito.png`, `_2`…); o Blender grava cada .glb num arquivo escondido e troca
+  de uma vez (a Erethea aberta não importa pela metade); avisos de GDScript (divisão inteira, `tr`) consertados;
+  o `check_style` mede o chão do mapa (grama, terra, rocha) à parte, em `chao_do_mapa`.
+- **Fazer por código (`run_blender_code`)**, pedido do criador e do relatório: a IA manda o script Python do
+  Blender; roda em segundo plano, prioridade baixa, tempo-limite (padrão 5 min, até 30), dentro da pasta do
+  projeto; sai em .glb com prévia, o código fica guardado ao lado (`.codigo.py`), recibo `codigo-blender`
+  (licença do estúdio, como a Forja; a página de licença do Blender não abriu para o agente — conferir antes
+  da venda); erro volta com a linha. Provado aqui com o Blender: cadeira de 1,03 m, recibo, erro na linha 4,
+  caminho fora do projeto recusado. Está no guia de cada projeto.
+- **Pedidos novos do criador (28/11):** a **galeria** agora abre tudo — clique no cartão: 3D no visualizador,
+  imagem grande, áudio com controles; botão "Abrir" no programa do sistema (música longa e vídeo vão para o
+  player); o "Ver em 3D" não some mais quando a prévia carrega. **"Montar na engine" abre a Erethea** com o
+  projeto (e o botão "Abrir na engine"; ferramenta `open_in_engine`, que não abre duas vezes). **Níveis
+  explicados** em Máquina: um cartão por nível dizendo o que muda de verdade, o **recomendado para esta
+  máquina** (pela placa e pela RAM: no PC do criador, Qualidade) e "Usar o recomendado".
+- **Falta provar no PC do criador:** o vigia do 1º passo e a conferência de memória no Windows; a Erethea
+  abrindo pelo botão; a galeria abrindo áudio/vídeo/3D; o sinal da janela; o Teste Bruto rápido com a
+  estimativa; o `run_blender_code` no Windows. **Ainda não feito:** botas da roupa "mercenário" feminina
+  (saem bege e com forma de pé); escolher o modelo bf16 do TRELLIS.2 se o CI do ritmo mostrar que o int8 sem
+  VNNI é o problema.
+
 ### Rodada da noite (27/11): uso do processador, cérebro por API (Claude e Gemini), regras do corpo
 - **Uso do processador (Ajustes):** todo trabalho pesado (Blender, modelos de placa, ComfyUI do 3D no
   processador) roda **sempre em prioridade baixa** (Windows: abaixo do normal; Linux: nice 10), então a

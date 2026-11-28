@@ -358,6 +358,10 @@ async fn blender(f: &Fornalha) -> Resultado<Achado> {
 }
 
 pub(crate) async fn forjar(f: &Fornalha, tarefa: &Value) -> Resultado<Value> {
+    forjar_com_tempo(f, tarefa, TEMPO_BLENDER).await
+}
+
+pub(crate) async fn forjar_com_tempo(f: &Fornalha, tarefa: &Value, tempo: Duration) -> Resultado<Value> {
     let b = blender(f).await?;
     let mut t = tarefa.clone();
     // com o pacote de materiais (CC0), tudo sai em PBR e as prévias usam o céu HDRI
@@ -367,7 +371,7 @@ pub(crate) async fn forjar(f: &Fornalha, tarefa: &Value) -> Resultado<Value> {
             t["ceu"] = m["ceu"].clone();
         }
     }
-    forja::rodar(&b, &f.paths.data_dir, &t, TEMPO_BLENDER).await
+    forja::rodar(&b, &f.paths.data_dir, &t, tempo).await
 }
 
 fn paleta(p: &Projeto) -> Vec<String> {
@@ -436,6 +440,9 @@ pub struct ArgsPersonagem {
     /// Por partes, com aceitar ou refazer: para depois do conceito de corpo inteiro (o que vira 3D) e
     /// devolve a imagem; a chamada seguinte com o mesmo nome usa esse conceito.
     pub parar_no_conceito: Option<bool>,
+    /// Pula o 3D pela IA (TRELLIS.2/API) e sai pelo humano realista ou pela Forja: minutos em vez de horas
+    /// no processador (o modo rápido do Teste Bruto).
+    pub sem_3d_pela_ia: Option<bool>,
     /// Apaga o conceito de corpo inteiro guardado e faz outro (com outra semente).
     pub refazer_conceito: Option<bool>,
     /// Imagem pronta (feita em outro lugar, como o Gemini) que vira o 3D sem ser refeita.
@@ -644,6 +651,14 @@ pub async fn criar_personagem(f: &Fornalha, a: ArgsPersonagem, quem: &str) -> Re
     guardar_na_biblia(&p, &ficha)?;
     let seed = a.seed.unwrap_or(7);
     let mut arquivos = serde_json::Map::new();
+    // a ficha escrita por um cérebro por API (Claude, Gemini) entra nos recibos e nos créditos
+    if let Some(manifesto) = ficha["cerebro"].as_str().and_then(crate::cerebro_api::manifesto_do_cerebro) {
+        let arq = pasta.join(format!("{id}.ficha.json"));
+        std::fs::write(&arq, serde_json::to_vec_pretty(&ficha).unwrap_or_default()).map_err(|e| Erro::io(&arq, e))?;
+        recibo(f, &p, &arq, manifesto, ficha["descricao"].as_str().map(String::from), None, json!({"cerebro": ficha["cerebro"]}), quem)
+            .await?;
+        arquivos.insert("ficha".into(), json!(arq));
+    }
 
     // por partes na janela: primeiro o conceito de corpo inteiro (o que vira 3D), para aceitar ou refazer
     let img_3d = pasta.join("conceito_3d.png");
@@ -674,7 +689,7 @@ pub async fn criar_personagem(f: &Fornalha, a: ArgsPersonagem, quem: &str) -> Re
     // 3D pela IA de verdade (API ligada, ou ComfyUI com o TRELLIS.2 e o aceite do DINOv3): só então
     // a folha de modelo e o conceito de corpo inteiro para a malha valem as imagens. O motor de imagem
     // pelo Vulkan (RX 580 e outras AMD/Intel) gera imagem, não malha: lá o 3D é da Forja.
-    let ia_3d = pode_3d_pela_ia(f).await;
+    let ia_3d = !a.sem_3d_pela_ia.unwrap_or(false) && pode_3d_pela_ia(f).await;
     // conceito (imagem pelo Ignis)
     if a.conceito.unwrap_or(true) {
         match gerar_imagem_conceito(f, &p, &descrever_para_imagem(&p, &ficha), &pasta.join("conceito.png"), seed, quem).await {
@@ -700,6 +715,7 @@ pub async fn criar_personagem(f: &Fornalha, a: ArgsPersonagem, quem: &str) -> Re
     let glb = pasta.join(format!("{id}.glb"));
     let parametros = json!({"tipo": ficha["tipo"], "arma": ficha["arma"], "armadura": ficha["armadura"], "nivel": nivel.id()});
     let mut modelo_3d = "forja-3d".to_string();
+    let mut rebaixado = Value::Null;
     let mut r = Value::Null;
     let conceito = arquivos.get("conceito").and_then(|v| v.as_str()).map(PathBuf::from);
     // criaturas (dragão…) têm esqueleto próprio: saem da Forja de criaturas, não do humano nem do TRELLIS.2
@@ -886,12 +902,32 @@ pub async fn criar_personagem(f: &Fornalha, a: ArgsPersonagem, quem: &str) -> Re
             tarefa["video"] = json!(a.video.unwrap_or(false));
             tarefa["amostras"] = json!(24);
             tarefa["humano"] = humano_da_ficha(&ficha, nivel);
-            match forjar(f, &tarefa).await {
+            // o 3D no processador segura ~10 GB parado: solta antes do Blender pesado (teste noturno de 28/11)
+            crate::comfyui::soltar_memoria(crate::comfyui::porta_3d(f.porta_comfyui())).await;
+            let mut tentativa = forjar(f, &tarefa).await;
+            if let Err(e) = &tentativa {
+                if falta_memoria(&e.mensagem) {
+                    // solta também o motor de imagem e tenta mais uma vez
+                    crate::comfyui::soltar_memoria(f.porta_comfyui()).await;
+                    avisos.push("O Blender ficou sem memória no humano realista: soltei a memória do ComfyUI e tentei de novo.".into());
+                    tentativa = forjar(f, &tarefa).await;
+                }
+            }
+            match tentativa {
                 Ok(rr) => {
                     modelo_3d = "humano-fornalha".into();
                     r = rr;
                 }
-                Err(e) => avisos.push(format!("O humano realista falhou ({}): usei a Forja simples.", e.mensagem)),
+                Err(e) => {
+                    let motivo = if falta_memoria(&e.mensagem) {
+                        "o Blender ficou sem memória do computador (feche a Erethea, o navegador e os modelos do Ignis e peça de novo)"
+                            .to_string()
+                    } else {
+                        e.mensagem.clone()
+                    };
+                    avisos.push(format!("O humano realista NÃO saiu ({motivo}): o que foi entregue é a Forja simples, não o pedido."));
+                    rebaixado = json!({"pedido": "humano realista", "saiu": "Forja simples", "motivo": motivo});
+                }
             }
         } else {
             avisos.push("Sem os pacotes de conteúdo (Máquina → Pacotes), o personagem sai da Forja simples. Baixe o MakeHuman, as animações e os materiais para o nível realista.".into());
@@ -947,7 +983,7 @@ pub async fn criar_personagem(f: &Fornalha, a: ArgsPersonagem, quem: &str) -> Re
     let mut resposta = json!({
         "comparacao": comparacao,
         "ficha": ficha, "pasta": pasta, "arquivos": arquivos, "estatisticas": r["estatisticas"], "segundos_blender": r["segundos"],
-        "modelo_3d": modelo_3d, "golpes": golpes, "avisos": avisos,
+        "modelo_3d": modelo_3d, "golpes": golpes, "avisos": avisos, "rebaixado": rebaixado,
     });
     if a.testar_na_engine.unwrap_or(false) {
         garantir_mundo_e_sons(f, &p, quem).await?;
@@ -1035,7 +1071,7 @@ fn descrever_para_3d(p: &Projeto, ficha: &Value) -> String {
 /// texturizada. Devolve o .glb da malha alta, ou None se o caminho não está disponível.
 /// O 3D pela IA pode rodar aqui? API de 3D ligada, ou ComfyUI de verdade (não só o motor de imagem
 /// pelo Vulkan) com o aceite do DINOv3 dado pela pessoa.
-async fn pode_3d_pela_ia(f: &Fornalha) -> bool {
+pub(crate) async fn pode_3d_pela_ia(f: &Fornalha) -> bool {
     if crate::apis::ligada_3d(&f.paths).is_some() {
         return true;
     }
@@ -1222,10 +1258,30 @@ impl MotorImagem {
                         Err(e) => return Err(e),
                     }
                 }
-                Err(Erro::novo("sem_memoria_de_video", "a placa ficou sem memória de vídeo três vezes seguidas"))
+                Err(Erro::novo("sem_memoria_de_video", mensagem_sem_memoria_de_video(&crate::util::programas_que_seguram_a_placa().await)))
             }
         }
     }
+}
+
+/// A placa ficou sem memória de vídeo: diz quem está aberto segurando ela, para a pessoa fechar.
+fn mensagem_sem_memoria_de_video(abertos: &[&str]) -> String {
+    let base = "A placa ficou sem memória de vídeo três vezes seguidas.";
+    if abertos.is_empty() {
+        return format!("{base} Feche os programas que usam a placa (jogo, engine, navegador com vídeo) e peça de novo.");
+    }
+    let lista = match abertos {
+        [um] => um.to_string(),
+        [resto @ .., ultimo] => format!("{} e {ultimo}", resto.join(", ")),
+        [] => String::new(),
+    };
+    format!("{base} Está aberto e usando a placa: {lista}. Feche e peça de novo.")
+}
+
+/// O Blender (ou o Python dele) caiu por falta de memória do computador?
+fn falta_memoria(msg: &str) -> bool {
+    let m = msg.to_lowercase();
+    m.contains("memoryerror") || m.contains("out of memory") || m.contains("unable to allocate") || m.contains("bad_alloc")
 }
 
 /// O motor de imagem caiu por falta de memória de vídeo (Vulkan: ErrorOutOfDeviceMemory)?
@@ -1405,15 +1461,39 @@ fn altura_padrao_do_item(tipo: &str, texto: &str) -> f64 {
     1.0
 }
 
+/// O nome do item: o pedido, senão o modelo, senão as primeiras palavras do pedido ou o nome da imagem;
+/// sem nada disso, "item" com um número que não sobrescreve o anterior (o baú do teste de 28/11 virou
+/// "modelo_conceito.png", e o próximo item apagaria ele).
+fn nome_do_item(a: &Args3d, imagem: &str, pasta: &Path) -> String {
+    let do_pedido = a.pedido.as_deref().map(|t| {
+        t.split_whitespace().filter(|w| w.chars().count() > 2 || w.chars().all(char::is_numeric)).take(3).collect::<Vec<_>>().join(" ")
+    });
+    let da_imagem = Path::new(imagem).file_stem().map(|s| s.to_string_lossy().into_owned());
+    let base = [a.nome.clone(), a.modelo.clone(), do_pedido, da_imagem]
+        .into_iter()
+        .flatten()
+        .map(|t| projeto::nome_de_pasta(&t))
+        .find(|t| !t.is_empty())
+        .unwrap_or_else(|| "item".into());
+    if a.nome.is_some() || a.modelo.is_some() {
+        return base; // nome dado pela IA: refazer o mesmo item troca o arquivo, como antes
+    }
+    let livre = |n: &str| !pasta.join(format!("{n}.glb")).exists() && !pasta.join(format!("{n}_conceito.png")).exists();
+    if livre(&base) {
+        return base;
+    }
+    (2..1000).map(|i| format!("{base}_{i}")).find(|n| livre(n)).unwrap_or(base)
+}
+
 /// Qualquer item do jogo pela IA de 3D (arma, escudo, baú, barril, móvel, casa, pedra, árvore, construção):
 /// da imagem dada ou do conceito feito pelo `pedido`. O 3D sai pela placa NVIDIA (TRELLIS.2 no worker),
 /// senão pela API paga ligada, senão pelo TRELLIS.2 no processador (o caminho grátis: no Máximo, o fluxo
 /// inteiro); depois as quatro vistas (Qualidade e Máximo) e a limpeza (tamanho real, pivô no chão, menos
 /// triângulos, UV e colisão).
 async fn gerar_3d_da_imagem(f: &Fornalha, p: &Projeto, a: &Args3d, imagem: &str, quem: &str) -> Resultado<Value> {
-    let nome = projeto::nome_de_pasta(a.nome.as_deref().or(a.modelo.as_deref()).unwrap_or("modelo"));
     let pasta = p.raiz.join(if a.tipo == "arma" { "Weapons" } else { "Items" });
     std::fs::create_dir_all(&pasta).map_err(|e| Erro::io(&pasta, e))?;
+    let nome = nome_do_item(a, imagem, &pasta);
     let seed = a.seed.unwrap_or(1);
     let mut avisos = Vec::new();
     let img = if imagem.trim().is_empty() {
@@ -1470,6 +1550,16 @@ async fn item_sem_placa(
     let maximo = nivel == crate::niveis::Nivel::Maximo;
     let alta = pasta.join(format!("{nome}_ia_alta.glb"));
     let Some(info) = malha_pela_ia(f, img, &alta, nome, seed, maximo, &mut avisos).await else {
+        // o 3D pela IA existe mas não saiu (interrompido, lento demais, sem memória): dizer isso, não "não há"
+        if let Some(motivo) = avisos.iter().find(|a| a.starts_with("O 3D pela IA não saiu")) {
+            return Err(Erro::novo(
+                "3d_pela_ia_falhou",
+                format!(
+                    "{} Sem a malha da IA, a IA pode montar o item por peças (pecas) olhando a imagem.",
+                    motivo.replace(": usei o caminho seguinte.", ".")
+                ),
+            ));
+        }
         return Err(Erro::novo(
             "sem_modelo_de_imagem_para_3d",
             format!(
@@ -2396,6 +2486,12 @@ pub async fn importar_na_engine(f: &Fornalha, a: ArgsEngine, quem: &str) -> Resu
             .await?;
         }
     }
+    if !p.raiz.join("World/mapa/mapa.json").is_file() && !p.raiz.join("World/blockout.glb").is_file() {
+        avisos.push(
+            "Ainda não há mapa nem blockout: montei um chão simples de 200 m. Para o mundo de verdade, use generate_map (ou generate_blockout) e monte de novo."
+                .into(),
+        );
+    }
     let manifesto = engine::escrever_manifesto(&p.raiz, a.jogador.as_deref(), a.inimigo_perto.unwrap_or(false))?;
     if manifesto["personagens"].as_array().is_none_or(|v| v.is_empty()) {
         avisos.push("Ainda não há personagem nem inimigo: crie com create_character para o jogo ter quem jogar.".into());
@@ -2412,6 +2508,44 @@ pub async fn importar_na_engine(f: &Fornalha, a: ArgsEngine, quem: &str) -> Resu
     Ok(
         json!({"engine": eng.programa.nome(), "versao": eng.versao, "cenas": montado["cenas"], "erros_da_engine": montado["erros_da_engine"],
               "scripts_escritos": preparo.escritos, "scripts_mantidos": preparo.mantidos, "manifesto": manifesto, "avisos": avisos}),
+    )
+}
+
+/// O executável com janela ao lado do de console ("erethea.console.exe" → "erethea.exe";
+/// "godot_console" → "godot"): o editor abre sem a janela preta do terminal.
+pub(crate) fn executavel_com_janela(caminho: &Path) -> PathBuf {
+    let nome = caminho.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let trocado = nome.replace(".console.exe", ".exe").replace("_console.exe", ".exe").replace("_console", "");
+    let outro = caminho.with_file_name(&trocado);
+    if trocado != nome && outro.is_file() {
+        outro
+    } else {
+        caminho.to_path_buf()
+    }
+}
+
+/// open_in_engine: abre o editor da engine (a Erethea; a Godot só em projeto dela) com o projeto, para a
+/// pessoa ver o jogo montado e a IA usar o MCP da Erethea (run_script). Se ela já está aberta nele, só diz.
+pub async fn abrir_na_engine(f: &Fornalha, a: ArgsProjetoSimples) -> Resultado<Value> {
+    let p = f.projeto(a.projeto.as_deref())?;
+    let mut avisos = Vec::new();
+    let eng = engine_do_projeto(f, &p, &mut avisos).await?;
+    if f.engine_aberta_no(&p.raiz) {
+        return Ok(json!({"aberta": true, "ja_estava": true, "engine": eng.programa.nome(), "avisos": avisos}));
+    }
+    let exe = executavel_com_janela(&eng.caminho);
+    let mut cmd = tokio::process::Command::new(&exe);
+    cmd.arg("--editor")
+        .arg("--path")
+        .arg(&p.raiz)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    cmd.kill_on_drop(false);
+    cmd.spawn()
+        .map_err(|e| Erro::novo("engine_nao_abriu", format!("Não consegui abrir a {} ({}): {e}", eng.programa.nome(), exe.display())))?;
+    Ok(
+        json!({"aberta": true, "ja_estava": false, "engine": eng.programa.nome(), "versao": eng.versao, "executavel": exe, "avisos": avisos}),
     )
 }
 
@@ -2451,6 +2585,21 @@ pub async fn rodar_teste(f: &Fornalha, a: ArgsTeste) -> Resultado<Value> {
 #[cfg(test)]
 mod testes_itens {
     use super::*;
+
+    #[test]
+    fn editor_abre_pelo_executavel_com_janela() {
+        let tmp = tempfile::tempdir().unwrap();
+        let console = tmp.path().join("erethea.console.exe");
+        std::fs::write(&console, b"").unwrap();
+        // sem o irmão com janela, usa o de console mesmo
+        assert_eq!(executavel_com_janela(&console), console);
+        std::fs::write(tmp.path().join("erethea.exe"), b"").unwrap();
+        assert_eq!(executavel_com_janela(&console), tmp.path().join("erethea.exe"));
+        let godot = tmp.path().join("godot_console");
+        std::fs::write(&godot, b"").unwrap();
+        std::fs::write(tmp.path().join("godot"), b"").unwrap();
+        assert_eq!(executavel_com_janela(&godot), tmp.path().join("godot"));
+    }
 
     #[test]
     fn tamanho_padrao_pelo_que_o_item_e() {
@@ -2555,5 +2704,11 @@ mod testes_memoria {
     fn reconhece_falta_de_memoria_de_video() {
         assert!(super::falta_memoria_de_video("z_image graph execution failed on Vulkan0: vk::Queue::submit: ErrorOutOfDeviceMemory"));
         assert!(!super::falta_memoria_de_video("modelo não encontrado"));
+        assert!(super::falta_memoria("Traceback (most recent call last): ... MemoryError"));
+        assert!(super::falta_memoria("numpy: Unable to allocate 1.2 GiB for an array"));
+        assert!(!super::falta_memoria("osso não encontrado"));
+        let m = super::mensagem_sem_memoria_de_video(&["a Erethea Engine", "o Ignis", "o navegador"]);
+        assert!(m.ends_with("Está aberto e usando a placa: a Erethea Engine, o Ignis e o navegador. Feche e peça de novo."), "{m}");
+        assert!(super::mensagem_sem_memoria_de_video(&[]).contains("Feche os programas"));
     }
 }

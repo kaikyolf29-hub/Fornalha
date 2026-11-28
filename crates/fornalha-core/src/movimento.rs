@@ -395,6 +395,8 @@ fn resultado(r: &Value, creditos: Option<Vec<String>>) -> Value {
         "arquivos": r["arquivos"],
         "notas": r["notas"],
         "regras": r["regras"],
+        // dedos, sem física, fluidez: o Blender manda as dele; sem elas (versão antiga), as do contrato
+        "regras_do_corpo": if r["regras_do_corpo"].is_array() { r["regras_do_corpo"].clone() } else { json!(crate::contrato::REGRAS_DO_CORPO) },
     });
     if let Some(c) = creditos.filter(|c| !c.is_empty()) {
         out["creditos_obrigatorios"] = json!(c);
@@ -673,6 +675,7 @@ pub async fn editar_movimento(f: &Fornalha, a: ArgsEditarMovimento, quem: &str) 
         "correcoes": r["correcoes"],
         "animacoes": r["animacoes"],
         "arquivos": r["arquivos"],
+        "regras_do_corpo": crate::contrato::REGRAS_DO_CORPO,
         "dica": "Veja o resultado com show_motion antes de dar por pronto (a régua não julga se ficou bonito).",
     }))
 }

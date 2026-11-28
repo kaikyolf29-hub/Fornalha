@@ -210,6 +210,31 @@ Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a 
    capa do personagem na Fornalha e mostre na Erethea"*. **Me diga:** o que abriu, o que não abriu, e as
    imagens do `take_screenshot` da Erethea.
 
+## 9h. O que o teste noturno pediu e os pedidos de 28/11 (novo na tarde de 28/11)
+1. **Galeria:** clique num cartão de cada tipo (personagem, item, mapa, música, efeito, vídeo). **Esperado:**
+   3D abre no visualizador, imagem abre grande, áudio toca com controles no próprio cartão; "Abrir" abre no
+   programa do Windows (música longa e vídeo vão direto para o player). **Me diga:** o que não abriu.
+2. **Montar na engine:** em Testar, *Montar na engine*. **Esperado:** depois de montar, a **Erethea abre com o
+   projeto** (sem a janela preta do console); clicar de novo não abre uma segunda Erethea. O botão *Abrir na
+   engine* abre direto. O cartão de cima mostra "Erethea Engine 1.0.3 · 4.8.beta".
+3. **Níveis:** em Máquina → Os 4 níveis. **Esperado:** um cartão por nível dizendo o que muda, o
+   **recomendado para esta máquina** (no seu PC: Qualidade, pela RAM de 16 GB) e *Usar o recomendado*.
+   **Me diga:** se a explicação de cada um ficou clara.
+4. **Teste Bruto rápido:** Máquina → Teste Bruto → *Rápido*, *Qualidade*. **Esperado:** antes de começar, a
+   janela diz quanto deve levar (no seu PC, perto de 1 h com os 4 casos por causa das imagens pelo Vulkan) e
+   pergunta; durante, mostra há quantos minutos está rodando. **Me diga:** o tempo estimado e o real.
+5. **Memória e 3D no processador:** com a Erethea e o navegador abertos, peça um item pelo caminho grátis.
+   **Esperado:** se faltar memória livre, a Fornalha **não começa** e diz quantos GB há e o que fechar; com a
+   memória livre, se o 1º passo do 3D não fechar em 30 min, ela para sozinha e explica (em vez de 1 h 40). O
+   `C:\Fornalha\dados\comfyui-3d\comfyui.log` mostra o andamento (as barras 0/12, 1/12…).
+6. **Fazer por código:** pelo Claude Code, peça *"faça por código no Blender uma cadeira de madeira de 1 m e
+   ponha em Items"*. **Esperado:** a IA usa `run_blender_code`, aparece `Items/cadeira.glb` com prévia e o
+   `.codigo.py` ao lado, e a cadeira entra na galeria com recibo.
+7. **Janela acompanhando:** com a janela aberta em Projeto, crie um projeto pelo Claude Code. **Esperado:** em
+   até 10 s a janela mostra o projeto novo, sem clicar em nada.
+8. **Humano realista sem memória:** se o Blender cair por memória, **Esperado:** o aviso diz "o humano realista
+   NÃO saiu (…)" — não entrega a Forja simples calado.
+
 ## 10. Leve em repouso
 Feche a janela, espere 1 minuto e veja no Gerenciador de Tarefas a memória do `fornalha.exe`.
 Meta de referência (a do Ignis): perto de 60 MB e processador perto de 0%. Me diga o número.

@@ -21,7 +21,7 @@ Uso:
   fornalha-cli baixar-pacote <id>          baixa um pacote de conteúdo CC0 (makehuman, animacoes, materiais)
   fornalha-cli baixar-programa <id>        baixa o Blender, a Godot ou a Erethea (versão fixa, soma conferida) para a pasta da Fornalha
   fornalha-cli instalar-modelo <id> [--pular-pesos]   instala e verifica um modelo de placa
-  fornalha-cli teste-bruto [--nivel qualidade|maximo|equilibrado|leve] [--casos protagonista,inimigo,zumbi,dragao] [--sem-engine]
+  fornalha-cli teste-bruto [--nivel qualidade|maximo|equilibrado|leve] [--casos protagonista,inimigo,zumbi,dragao] [--sem-engine] [--rapido] [--so-estimar]
                                            suíte de ponta a ponta (protagonista, inimigo armado, dragão, jogo na engine)
   fornalha-cli comfyui [estado|instalar|abrir] [--modelos gguf|inteiro|nenhum] [--backend nvidia|rocm|vulkan|cpu]
                                            motor de imagem local (ComfyUI ou Vulkan) na placa desta máquina
@@ -160,6 +160,8 @@ async fn principal() {
                 casos: opcao("--casos").map(|c| c.split(',').map(|x| x.trim().to_string()).collect()),
                 testar_na_engine: Some(!args.iter().any(|a| a == "--sem-engine")),
                 pasta: opcao("--pasta").map(std::path::PathBuf::from),
+                rapido: Some(args.iter().any(|a| a == "--rapido")),
+                so_estimar: Some(args.iter().any(|a| a == "--so-estimar")),
             };
             match fornalha_core::bruto::rodar(&f, a, "linha-de-comando").await {
                 Ok(r) => {

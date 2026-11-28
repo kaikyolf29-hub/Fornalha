@@ -1109,6 +1109,7 @@ def tarefa_aplicar_banco(t):
         "correcoes": correcoes,
         "problemas_antes": antes,
         "animacoes": sorted(a.name for a in todas),
+        "regras_do_corpo": fc_conferir.regras_do_corpo(),
     }
 
 
@@ -1348,6 +1349,7 @@ def tarefa_editar_movimento(t):
         "correcoes": correcoes or None,
         "problemas_antes": antes,
         "animacoes": sorted(a.name for a in bpy.data.actions if a.use_fake_user or a.users),
+        "regras_do_corpo": __import__("fc_conferir").regras_do_corpo(),
     }
 
 
@@ -1437,6 +1439,57 @@ def tarefa_roupa(t):
             "avisos": avisos, "corpo": _marcos(arm, corpo)}
 
 
+def tarefa_codigo(t):
+    """Fazer por código: o script Python que a IA escreveu roda aqui, com o bpy, a pasta do projeto
+    (PROJETO), o arquivo de saída (SAIDA, .glb) e, se pedido, um modelo de partida já importado
+    (ENTRADA). O que estiver na cena no fim sai em SAIDA (se o código não exportou) e numa prévia."""
+    import contextlib
+    import io
+
+    entrada = t.get("entrada")
+    if entrada:
+        _importar(entrada)
+    saida = t.get("saida")
+    ambiente = {
+        "__name__": "__codigo_da_ia__",
+        "bpy": bpy,
+        "bmesh": bmesh,
+        "Vector": Vector,
+        "Matrix": Matrix,
+        "math": math,
+        "PROJETO": t["projeto"],
+        "SAIDA": saida,
+        "ENTRADA": entrada,
+        "exportar_glb": c.exportar_glb,
+    }
+    texto = io.StringIO()
+    erro = None
+    try:
+        with contextlib.redirect_stdout(texto):
+            exec(compile(t["codigo"], "codigo_da_ia.py", "exec"), ambiente)
+    except Exception as e:  # o erro volta para a IA consertar (com a linha do código dela)
+        linha = None
+        for quadro in traceback.extract_tb(e.__traceback__):
+            if quadro.filename == "codigo_da_ia.py":
+                linha = quadro.lineno
+        erro = {"tipo": type(e).__name__, "mensagem": str(e), "linha": linha,
+                "detalhe": traceback.format_exc()[-3000:]}
+    malhas = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render]
+    arquivos = {}
+    if erro is None and saida:
+        if not os.path.isfile(saida) and malhas:
+            c.exportar_glb(saida)
+        if os.path.isfile(saida):
+            arquivos["modelo"] = saida
+    if t.get("previa", True) and malhas:
+        caminho = t.get("previa_arquivo") or (os.path.splitext(saida)[0] + ".previa.png" if saida else None)
+        if caminho:
+            c.renderizar(caminho, malhas, amostras=int(t.get("amostras", 16)))
+            arquivos["previa"] = caminho
+    return {"arquivos": arquivos, "saida_do_codigo": texto.getvalue()[-6000:], "erro_do_codigo": erro,
+            "estatisticas": estatisticas(malhas) if malhas else {}}
+
+
 TAREFAS = {
     "personagem": tarefa_personagem,
     "arma": tarefa_arma,
@@ -1463,6 +1516,7 @@ TAREFAS = {
     "ver_movimento": tarefa_ver_movimento,
     "editar_movimento": tarefa_editar_movimento,
     "roupa": tarefa_roupa,
+    "codigo": tarefa_codigo,
     "vistas": lambda t: __import__("fc_projetar").tarefa_vistas(t),
     "projetar": lambda t: __import__("fc_projetar").tarefa_projetar(t),
     "projetar_folha": lambda t: __import__("fc_projetar").tarefa_folha(t),

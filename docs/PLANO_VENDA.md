@@ -6,22 +6,31 @@
 - **Código continua público** no GitHub, com **todos os direitos reservados** (a licença não muda). Quem
   sabe compilar, compila: aceito.
 - **O instalador pronto é para quem paga**, baixado pelo site (não pelo GitHub). Há uma **versão de teste
-  grátis** para a pessoa experimentar (o limite dela está em "Falta decidir").
+  grátis** para a pessoa experimentar: **14 dias com tudo liberado**.
 - **Preço único de acesso antecipado**, sem porcentagem sobre o que a pessoa ganhar com os jogos: quem pagou
-  pode vender os jogos que fizer. Faixa combinada: **R$ 79 a 99** no Brasil e **US$ 15 a 20** fora (o valor
-  exato está em "Falta decidir").
+  pode vender os jogos que fizer. **R$ 79** no Brasil e **US$ 15** fora.
 - **Real para quem está no Brasil e dólar para quem está fora**, pela Stripe (preço com as duas moedas).
 - **Acesso antecipado:** quem compra agora recebe as atualizações novas.
 - **Sem itch.io.** **Sem assinatura do instalador** (sem conta de desenvolvedor da Microsoft).
-- **Botão "Apoiar":** Apoia.se quando a conta sair (pedido feito em 14/11, ainda sem resposta) e, se
-  quiser, GitHub Sponsors. É extra, não a fonte principal.
+- **Botão "Apoiar":** GitHub Sponsors, quando o GitHub aprovar (pedido pendente). É extra, não a fonte
+  principal.
 - **Domínio:** por enquanto o subdomínio grátis da Cloudflare (`*.pages.dev`); o domínio próprio vem depois.
 - **Contas:** o criador já tem Stripe, Cloudflare e Supabase e conecta na sessão nova.
 
-## Falta decidir (perguntar ao criador)
-1. **Limite da versão de teste:** 14 dias com tudo liberado, ou sem prazo mas só "Projeto de teste" (sem
-   marcar "Jogo à venda"), ou os dois.
-2. **Valor exato:** em reais (79, 89 ou 99) e em dólar (15, 17 ou 20).
+## Decidido depois (28/11, noite)
+- **Versão de teste: 14 dias com tudo liberado.** Depois disso, a Fornalha pede a chave (comprar ou ativar).
+- **Preço: R$ 79 no Brasil e US$ 15 fora.** Pagamento único, acesso antecipado, com as atualizações novas.
+- **Apoiar: GitHub Sponsors** (não o Apoia.se). O pedido do criador está **pendente** no GitHub desde ~14/11;
+  a revisão do GitHub costuma levar até duas semanas, mas há relatos de muito mais. O que costuma travar: a
+  conta Stripe Connect para receber, o formulário de imposto W-8BEN (para quem não é dos EUA) e a região do
+  banco igual à de residência. O criador confere em github.com/sponsors/accounts → o painel diz o passo
+  que falta; se tudo estiver feito e continuar parado, abrir chamado no suporte do GitHub.
+- **Contas conectadas:** Stripe e Cloudflare (o conector da Cloudflare em uso é o antigo "Workers Bindings":
+  cria R2, KV e D1, lê Workers, mas não publica Worker nem Pages; para publicar, ou o criador liga o
+  repositório no painel da Cloudflare — Workers/Pages com Git —, ou conecta o conector novo "Cloudflare API",
+  mcp.cloudflare.com/mcp). O **Supabase** o criador está conectando.
+- **Pedido do criador:** fazer o máximo possível sozinho; quando ele tiver de fazer algo, explicar
+  **exatamente onde clicar** e se a tela está em português ou em inglês.
 
 ## Como montar (proposta)
 - **Site** na Cloudflare Pages: o que a Fornalha faz, com honestidade (o que foi testado — AMD RX 580 e

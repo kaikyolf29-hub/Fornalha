@@ -45,10 +45,10 @@ Só melhorar o que a pessoa vê; o que já funciona fica como está.
 ### Fase 5 — venda (decidida em 28/11, começa numa sessão nova)
 O criador pediu a venda. Decisões e a montagem estão em **[docs/PLANO_VENDA.md](docs/PLANO_VENDA.md)**:
 código público (todos os direitos reservados), instalador pronto só para quem paga pelo site, versão de teste
-grátis, preço único de acesso antecipado (R$ 79–99 / US$ 15–20, sem porcentagem sobre os jogos), Stripe com
-real e dólar, Cloudflare (Pages, Worker, R2) e Supabase, subdomínio grátis por enquanto, botão Apoiar
-(Apoia.se pedido em 14/11, sem resposta), sem itch.io e sem assinatura. Falta o criador decidir o limite da
-versão de teste e o valor exato; ele conecta a Cloudflare e o Supabase na sessão nova.
+grátis de **14 dias com tudo**, preço único de acesso antecipado **R$ 79 / US$ 15** (sem porcentagem sobre os
+jogos), Stripe com real e dólar, Cloudflare (Pages, Worker, R2) e Supabase, subdomínio grátis por enquanto,
+botão Apoiar pelo **GitHub Sponsors** (pedido pendente no GitHub), sem itch.io e sem assinatura. Stripe e
+Cloudflare conectados; o Supabase o criador está conectando.
 
 ### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
 O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não

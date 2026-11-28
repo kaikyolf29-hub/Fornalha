@@ -32,10 +32,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - nome: bau
+          # o baú saiu da lista (28/11): a malha dele levou 4 h 36 no processador e, com as quatro vistas,
+          # passa das 6 h do CI; a frente refinada já foi conferida (um cadeado só, sem fantasma). O escudo
+          # é objeto chato e prova o mesmo caminho de objeto a tempo
+          - nome: escudo
             tipo: objeto
-            altura: "0.7"
-            pedido: "Baú de madeira escura com cantos e faixas de ferro rebitadas e uma fechadura de latão na frente, tampa fechada."
+            altura: "0.8"
+            pedido: "Escudo redondo de madeira com borda de ferro rebitada e um umbo de ferro no centro, pintado de vermelho e branco, visto de frente."
           - nome: espada
             tipo: arma
             altura: "1.1"

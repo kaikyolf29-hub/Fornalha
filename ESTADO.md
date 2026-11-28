@@ -98,8 +98,13 @@ que depende do PC está em "falta provar"):
   170 s e 250 s). Só AVX2 é ~2× mais lento — não explica o PC do criador (0/12 em 1 h 40, mais de 30× pior).
   A causa mais provável é **memória**: lá o processo tinha 11 GB e só 0,6–0,8 GB na RAM (trocando com o disco).
   Por isso o modelo bf16 **não** entra (é maior); o que resolve é a conferência de memória livre e o vigia do
-  1º passo desta rodada. A estimativa do Teste Bruto usa esses números (~1 h 30 por item no fluxo reduzido
-  num Ryzen com memória livre). O vigia também foi provado ali: o andamento sai do registro do ComfyUI.
+  1º passo desta rodada. O vigia também foi provado ali: o andamento sai do registro do ComfyUI.
+- **Itens no CI depois da frente refinada (3f6a12a):** a **espada passou** (conceito 17 min, malha 25 min,
+  tudo em 1 h 50). O **baú** saiu com a **frente refinada limpa — um cadeado só, sem o fantasma** do conceito
+  em três quartos, veio da madeira nítido —, mas a malha dele levou **4 h 36** e o CI cortou nas 6 h, no meio
+  da 4ª vista (frente, esquerda e costas refinadas; a direita a meio). O tempo do 3D no processador depende
+  do volume do objeto (espada 25 min × baú 4 h 36 no CI; num Ryzen, ~1,85× isso): a estimativa do Teste Bruto
+  passou a ~3 h por caso (Qualidade) e a noite no Máximo. No CI dos itens o baú deu lugar a um escudo.
 - **Roupa "mercenário" feminina** (a Lyra do teste): a bota saía na cor de detalhe (bege) e copiava os dedos —
   parecia descalça. Agora é couro escuro (a cor de detalhe só vale se já for escura) com bico arredondado e
   sola reta; a couraça de couro ficou rígida e lisa (mais folga e alisada), sem desenhar o corpo. Conferido

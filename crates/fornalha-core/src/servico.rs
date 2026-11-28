@@ -369,7 +369,9 @@ impl Fornalha {
     /// Chama uma ferramenta pelo nome. `quem` vai para os recibos ("pessoa", "claude-code"...).
     pub async fn chamar(&self, nome: &str, args: Value, quem: &str) -> Resultado<Value> {
         let projeto = args.get("projeto").and_then(Value::as_str).map(String::from);
-        let r = crate::ferramentas::chamar(self, nome, args, quem).await;
+        // no heap: o futuro de todas as ferramentas é grande e estourava a pilha do Windows (1 MB) no
+        // Teste Bruto, que chama várias em sequência (CI de 28/11)
+        let r = Box::pin(crate::ferramentas::chamar(self, nome, args, quem)).await;
         // o que muda a cena (personagem, mapa, item, montagem) refaz o contrato com a engine na hora,
         // para a IA da Erethea não ler um contrato velho (teste noturno de 28/11)
         if r.is_ok() && quem != "pessoa" && !SO_LEITURA_DA_JANELA.contains(&nome) {

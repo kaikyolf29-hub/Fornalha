@@ -45,7 +45,8 @@ fn dentro_do_projeto(raiz: &Path, c: &str) -> Option<PathBuf> {
     if caminho.components().any(|p| matches!(p, Component::ParentDir)) {
         return None;
     }
-    if caminho.is_absolute() {
+    // no Windows "/outro" não é absoluto (falta a letra), mas o join troca a raiz: vale como absoluto
+    if caminho.is_absolute() || caminho.components().any(|p| matches!(p, Component::RootDir | Component::Prefix(_))) {
         return caminho.starts_with(raiz).then_some(caminho);
     }
     Some(raiz.join(caminho))

@@ -108,8 +108,9 @@ modo real**.
   (Public business name `HavocStar`, prefixo da fatura `HAVOCSTAR`; "HAVOCSTAR* FORNALHA 3D" tem os 22 caracteres do limite).
   Não quebra nada (links, webhook e chaves não dependem do nome). O site não cita mais o nome da empresa na frase da fatura.
   Conferido pelo conector (29/11): outra sessão do criador já trocou — nome público "HavocStar Group", painel "HavocStar",
-  logo/ícone novos, statement descriptor "HAVOCSTAR GROUP". **Falta (criador):** Shortened descriptor = `HAVOCSTAR` (está
-  vazio; sem ele a fatura pode sair cortada) e, opcional, citar a Fornalha 3D na descrição do negócio da Stripe.
+  logo/ícone novos, statement descriptor "HAVOCSTAR GROUP". Shortened descriptor = `HAVOCSTAR` **feito pelo criador e
+  conferido pelo conector** (fatura: "HAVOCSTAR* FORNALHA 3D", 22 caracteres). Opcional: citar a Fornalha 3D na descrição
+  do negócio da Stripe (hoje só fala do Valkode).
 - **Falta (só o criador):** a compra de teste com o cupom `TESTEFORNALHA`; Minha conta; revisar termos e privacidade;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** publicar versão nova na loja; link do GitHub Sponsors.
 

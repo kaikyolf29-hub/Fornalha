@@ -9,7 +9,7 @@ pub const APP_ID: &str = "fornalha";
 /// Versão do aplicativo (vem do Cargo).
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Código da compilação (o commit; o CI dos instaladores passa em FORNALHA_COMPILACAO) e a data dele, para a
-/// pessoa ver na janela se a Fornalha atualizou (todo instalador sai como 0.1.0 — pedido de 28/11).
+/// pessoa ver na janela se a Fornalha atualizou (o número da versão sobe a cada versão nova publicada na loja; pedido de 28/11).
 pub const COMPILACAO: &str = match option_env!("FORNALHA_COMPILACAO") {
     Some(c) => c,
     None => "local",

@@ -80,8 +80,9 @@ modo real**.
   revisão pendente; o site diz "em breve".
 - **Site no ar pelo Cloudflare Workers (29/11):** o criador ligou o repositório pelo Workers Builds (não Pages): Worker
   `fornalha3d`, `wrangler.jsonc` na raiz servindo `site/publico` como arquivos estáticos; ramo de produção
-  `claude/eloquent-brahmagupta-75ilfh`. O endereço é `*.workers.dev` (não `pages.dev`): trocar o SITE do app, os links de
-  volta da Stripe e o Site URL do Supabase quando o endereço final estiver confirmado.
+  `claude/eloquent-brahmagupta-75ilfh`. **Endereço: https://fornalha3d.trama-kaiky.workers.dev** (no ar, conferido: páginas,
+  fotos, fontes e cabeçalhos de segurança; `.html` redireciona para o endereço sem `.html` mantendo o `?session_id`). O app,
+  os links de volta da Stripe e os documentos foram trocados para ele.
 - **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); Supabase →
   Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.

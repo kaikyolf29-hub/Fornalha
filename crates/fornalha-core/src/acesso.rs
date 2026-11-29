@@ -29,7 +29,7 @@ const DIA: u64 = 86_400;
 pub const PRODUTO: &str = "fornalha3d";
 /// Site da loja (subdomínio grátis da Cloudflare por enquanto).
 /// Termina em "/" para a lista de links permitidos da janela não aceitar outro domínio que comece igual.
-pub const SITE: &str = "https://fornalha3d.pages.dev/";
+pub const SITE: &str = "https://fornalha3d.trama-kaiky.workers.dev/";
 /// Chave pública da loja (a privada fica só no banco da loja, no Supabase). Quem compila pode trocar por
 /// `FORNALHA_CHAVE_PUBLICA`; o padrão é a da loja oficial (criada em 28/11/2026, rota /chave-publica).
 pub const CHAVE_PUBLICA: &str = match option_env!("FORNALHA_CHAVE_PUBLICA") {

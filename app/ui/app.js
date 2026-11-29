@@ -1329,10 +1329,10 @@ function mostrarFimDoTeste(texto) {
   $("acesso-fim-texto").textContent = texto;
   if (!$("acesso-fim").open) $("acesso-fim").showModal();
 }
-$("acesso-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.pages.dev/#comprar"));
-$("acesso-fim-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.pages.dev/#comprar"));
-$("acesso-atualizacao").addEventListener("click", () => abrirLink((acesso && acesso.atualizacao) || "https://fornalha3d.pages.dev/conta.html"));
-$("acesso-apoiar").addEventListener("click", () => abrirLink((acesso && acesso.apoiar) || "https://fornalha3d.pages.dev/#apoiar"));
+$("acesso-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.trama-kaiky.workers.dev/#comprar"));
+$("acesso-fim-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.trama-kaiky.workers.dev/#comprar"));
+$("acesso-atualizacao").addEventListener("click", () => abrirLink((acesso && acesso.atualizacao) || "https://fornalha3d.trama-kaiky.workers.dev/conta.html"));
+$("acesso-apoiar").addEventListener("click", () => abrirLink((acesso && acesso.apoiar) || "https://fornalha3d.trama-kaiky.workers.dev/#apoiar"));
 $("acesso-fim-fechar").addEventListener("click", () => $("acesso-fim").close());
 $("acesso-fim-ativar").addEventListener("click", () => { $("acesso-fim").close(); irPara("ajustes"); setTimeout(() => $("acesso-chave").focus(), 50); });
 $("acesso-ativar").addEventListener("click", async () => {

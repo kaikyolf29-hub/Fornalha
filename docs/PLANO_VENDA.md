@@ -14,7 +14,7 @@
 - **Sem itch.io.** **Sem assinatura do instalador** (sem conta de desenvolvedor da Microsoft).
 - **Botão "Apoiar":** GitHub Sponsors, quando o GitHub aprovar (pedido pendente). É extra, não a fonte
   principal.
-- **Domínio:** por enquanto o subdomínio grátis da Cloudflare (`*.pages.dev`); o domínio próprio vem depois.
+- **Domínio:** por enquanto o subdomínio grátis da Cloudflare (hoje `fornalha3d.trama-kaiky.workers.dev`, pelo Workers); o domínio próprio vem depois.
 - **Contas:** o criador já tem Stripe, Cloudflare e Supabase e conecta na sessão nova.
 
 ## Decidido depois (28/11, noite)

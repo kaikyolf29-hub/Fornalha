@@ -5,7 +5,7 @@
 > **direto no modo real**. Os nomes dos menus estão como aparecem na tela (em inglês) com a tradução ao lado.
 
 ## Como a loja funciona
-1. O site (`https://fornalha3d.pages.dev`, Cloudflare Pages, só páginas estáticas da pasta `site/publico`) mostra a
+1. O site (`https://fornalha3d.trama-kaiky.workers.dev`, Cloudflare Workers ligado ao GitHub, só páginas estáticas da pasta `site/publico`) mostra a
    Fornalha, o preço, o botão **Comprar** e o botão de baixar a **versão de teste** (14 dias, tudo liberado).
 2. **Comprar** abre um **link de pagamento da Stripe** (modo real): **R$ 79** para quem está no Brasil (cartão ou
    Pix) e **US$ 15** fora. Na fatura aparece "STERLING AI* FORNALHA 3D".
@@ -34,23 +34,17 @@ para provar que o aviso de compra veio da Stripe, e está guardado na tabela pri
 | Teste | aviso de compra assinado com o segredo real → a função aceitou, a chave saiu e confere com a chave pública; compra de outro produto da conta Sterling AI foi **recusada**; o registro de teste foi apagado |
 
 ## O que falta você fazer (só o que os conectores não alcançam)
-### 1. Publicar o site na Cloudflare (uma vez; tela em inglês)
-1. **dash.cloudflare.com** → menu da esquerda **Compute (Workers) → Workers & Pages** → **Create** (botão azul).
-2. Aba **Pages** (se só aparecer Workers, clique em **"Looking to deploy Pages? Get started"**) → **Import an
-   existing Git repository** → autorize o GitHub → escolha **Fornalha** → **Begin setup**.
-3. Preencha:
-   - **Project name**: `fornalha3d` (se estiver ocupado, me diga qual ficou: o endereço está no app e nos links da Stripe).
-   - **Production branch**: o ramo onde este trabalho estiver (hoje `claude/eloquent-brahmagupta-75ilfh`; depois de
-     juntar, o principal).
-   - **Framework preset**: `None` · **Build command**: deixe vazio · **Build output directory**: `publico`
-   - **Root directory (advanced)**: `site`
-4. **Save and Deploy**. Não precisa de variável nem de segredo.
+### 1. Publicar o site na Cloudflare — FEITO (29/11)
+Ligado pelo **Workers** (não Pages): projeto `fornalha3d`, ramo de produção `claude/eloquent-brahmagupta-75ilfh`, com o
+`wrangler.jsonc` da raiz do repositório. Cada push nesse ramo publica de novo sozinho. Endereço:
+**https://fornalha3d.trama-kaiky.workers.dev**. Se um dia o ramo principal mudar, troque em **Settings → Build → Production
+branch** (tela em inglês).
 
 ### 2. Login do "Minha conta" no Supabase (uma vez; tela em inglês)
 **supabase.com/dashboard** → projeto **fornalha-loja** → **Authentication** → **URL Configuration**:
-- **Site URL**: `https://fornalha3d.pages.dev` → **Save**.
-- **Redirect URLs** → **Add URL**: `https://fornalha3d.pages.dev/conta.html` e de novo para
-  `https://fornalha3d.pages.dev/en/conta.html`.
+- **Site URL**: `https://fornalha3d.trama-kaiky.workers.dev` → **Save**.
+- **Redirect URLs** → **Add URL** → cole `https://fornalha3d.trama-kaiky.workers.dev/**` → **Save** (os dois asteriscos
+  valem para todas as páginas do site, em português e em inglês).
 
 (O conector do Supabase não mexe nessa tela; sem isso, o link do e-mail leva para um endereço errado.)
 

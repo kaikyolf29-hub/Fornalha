@@ -94,9 +94,21 @@ modo real**.
   UTC, só o produto da Fornalha; coupon `y2u62L3r`, promo `promo_1Ugy2mD1K5eXbkaBLPRqZMSK`); o link em português aceita
   códigos promocionais (`allow_promotion_codes`). A loja passou a aceitar `payment_status = no_payment_required` (compra de
   R$ 0 por cupom; só o criador cria cupons). Função `loja` versão 4.
-- **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); ~~URL Configuration do Supabase~~ (feito); Supabase →
-  Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
-  TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.
+- **Conta primeiro? (29/11, pergunta do criador):** fica "comprar primeiro": o e-mail do pagamento vira a conta (Minha conta
+  entra por link no e-mail). O site passou a dizer isso embaixo do botão Comprar (pt e en).
+- **Cupons (29/11):** o link em inglês também aceita códigos promocionais (`allow_promotion_codes` ligado pelo conector).
+  Cupom de canal (ex.: 30%) funciona: a compra sai "paid" e gera a chave. Recomendação ao criador: cupom em porcentagem
+  (vale em BRL e USD) e preso ao produto da Fornalha (a conta Sterling AI vende outras coisas).
+- **Alinhamento do site (29/11, pedido do criador):** revisão com agente (Sonnet, esforço baixo) + fotos de perto em 1440,
+  768 e 390 px. Consertado em `estilo.css`/`site.js`: grade "O que ela faz" 3+3 (antes 4+2 com buracos), 2 colunas no tablet
+  e 1 no celular; botões de baixar em grade de colunas iguais (antes larguras desencontradas; AppImage quebrava linha);
+  tabela do SHA-256 sem rolagem lateral (hash quebra); rótulos pequenos sem a linha quebrada no celular; legenda da
+  estação Agentes alinhada à esquerda; botões Comprar/Testar com a largura toda no celular; data da versão sem quebrar.
+- **Nome e logo da Stripe:** o criador vai trocar o nome "Sterling AI". Não quebra nada (links, webhook e chaves não
+  dependem do nome); se mudar o **prefixo da fatura** (statement descriptor), atualizar a frase "STERLING AI* FORNALHA 3D"
+  do site (`site/gerar/inicio.py`).
+- **Falta (só o criador):** a compra de teste com o cupom `TESTEFORNALHA`; Minha conta; revisar termos e privacidade;
+  TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** publicar versão nova na loja; link do GitHub Sponsors.
 
 ### Versão definitiva (28/11, noite): a janela mostra o que está acontecendo
 O criador encerrou as rodadas de teste e pediu a versão definitiva. **Assinatura do instalador: decidido não

@@ -3,7 +3,7 @@
   const en = document.documentElement.lang.startsWith("en");
   const T = en ? {
     semVersao: "No version published yet: the download opens soon.",
-    versao: (v, d) => `Version ${v}${d ? " · " + d : ""}`,
+    versao: (v, d) => `Version ${v}${d ? ` · <span class="nw">${d}</span>` : ""}`,
     conferindo: "Checking your payment…",
     naoPago: "We could not confirm the payment yet. If you paid, wait a minute and reload this page. Your key also appears in “My account”.",
     erro: "Something went wrong. Reload the page in a minute; if it keeps failing, write to us with the e-mail you used.",
@@ -14,7 +14,7 @@
     compra: "Purchase", baixar: "Download",
   } : {
     semVersao: "Ainda não há versão publicada: o download abre em breve.",
-    versao: (v, d) => `Versão ${v}${d ? " · " + d : ""}`,
+    versao: (v, d) => `Versão ${v}${d ? ` · <span class="nw">${d}</span>` : ""}`,
     conferindo: "Conferindo o pagamento…",
     naoPago: "Ainda não consegui confirmar o pagamento. Se você pagou, espere um minuto e recarregue esta página. A chave também aparece em “Minha conta”.",
     erro: "Algo deu errado. Recarregue a página daqui a um minuto; se continuar, escreva para nós com o e-mail da compra.",
@@ -53,7 +53,7 @@
   const area = $("#baixar-area");
   if (area) versao().then((v) => {
     if (!v.sistemas || !v.sistemas.length) { area.innerHTML = `<p class="nota">${T.semVersao}</p>`; return; }
-    area.innerHTML = `<div class="acoes">${botoesDeBaixar(v.sistemas)}</div><p class="nota">${T.versao(esc(v.versao), esc(v.data))}</p>` +
+    area.innerHTML = `<div class="acoes baixar">${botoesDeBaixar(v.sistemas)}</div><p class="nota">${T.versao(esc(v.versao), esc(v.data))}</p>` +
       (v.sha256 && Object.keys(v.sha256).length ? `<details><summary>SHA-256</summary><div class="tabela"><table>${Object.entries(v.sha256).map(([k, s]) => `<tr><td>${esc(NOMES[k] || k)}</td><td><code>${esc(s)}</code></td></tr>`).join("")}</table></div></details>` : "");
   });
 
@@ -66,7 +66,7 @@
       try {
         const r = await (await fetch(API + "/compra?session_id=" + encodeURIComponent(id || ""))).json();
         if (r.pago) {
-          ob.innerHTML = chaveHtml(r.chave) + `<p class="nota">${esc(r.email)}</p><div class="acoes">${botoesDeBaixar(r.sistemas)}</div>`;
+          ob.innerHTML = chaveHtml(r.chave) + `<p class="nota">${esc(r.email)}</p><div class="acoes baixar">${botoesDeBaixar(r.sistemas)}</div>`;
         } else if (n < 10) setTimeout(() => tentar(n + 1), 4000);
         else ob.innerHTML = `<p>${T.naoPago}</p>`;
       } catch (_) { ob.innerHTML = `<p>${T.erro}</p>`; }
@@ -88,7 +88,7 @@
         if (!r.ok) { conta.innerHTML = `<p>${esc(j.erro || T.erro)}</p>`; return; }
         if (!j.compras.length) { conta.innerHTML = `<p>${T.nenhuma}</p><p class="nota">${esc(j.email)}</p>`; return; }
         conta.innerHTML = `<p class="nota">${esc(j.email)}</p>` + j.compras.map((c) => `<section class="cartao"><h3>${T.compra} ${esc((c.data || "").slice(0, 10))}</h3>${chaveHtml(c.chave)}</section>`).join("") +
-          `<h3>${T.baixar}</h3><div class="acoes">${botoesDeBaixar(j.sistemas)}</div>` + (j.versao ? `<p class="nota">${T.versao(esc(j.versao), "")}</p>` : "");
+          `<h3>${T.baixar}</h3><div class="acoes baixar">${botoesDeBaixar(j.sistemas)}</div>` + (j.versao ? `<p class="nota">${T.versao(esc(j.versao), "")}</p>` : "");
       } catch (_) { conta.innerHTML = `<p>${T.erro}</p>`; }
     };
     if (token) mostrar(token);

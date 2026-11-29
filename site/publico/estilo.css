@@ -35,7 +35,8 @@ h1 em { font-style: italic; color: var(--latao); font-weight: 500; }
 h2 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.08; margin: 0 0 14px; }
 h3 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; }
 .rotulo { font-size: 12px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--latao); margin: 0 0 12px; display: flex; align-items: center; gap: 14px; }
-.rotulo::after { content: ""; flex: 0 1 120px; height: 1px; background: linear-gradient(90deg, var(--latao-fraco), transparent); }
+.rotulo::after { content: ""; flex: 0 1 120px; min-width: 24px; height: 1px; background: linear-gradient(90deg, var(--latao-fraco), transparent); }
+@media (max-width: 560px) { .rotulo { letter-spacing: .14em; } .rotulo::after { display: none; } }
 .lead { font-size: 19px; color: var(--ferro); max-width: 640px; }
 .nota { color: var(--ferro-fraco); font-size: 14px; }
 section.bloco { padding: 96px 0 0; }
@@ -47,6 +48,12 @@ section.bloco { padding: 96px 0 0; }
 .botao.quente:hover { box-shadow: 0 10px 34px -6px rgba(255, 138, 61, .7); }
 .botao:disabled { opacity: .55; cursor: default; transform: none; }
 .acoes { display: flex; gap: 12px; flex-wrap: wrap; margin: 26px 0; }
+.acoes > .botao { justify-content: center; }
+/* botões de baixar: grade de colunas iguais (antes ficavam com larguras diferentes, desencontrados) */
+.acoes.baixar { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.acoes.baixar .botao { white-space: nowrap; }
+.nw { white-space: nowrap; }
+@media (max-width: 560px) { .acoes > .botao { flex: 1 1 100%; } }
 
 /* abertura */
 .abertura { position: relative; overflow: hidden; padding: 84px 0 0; }
@@ -76,7 +83,9 @@ figure { margin: 0; } figcaption { color: var(--ferro-fraco); font-size: 13px; m
 @media (max-width: 760px) { .passos { grid-template-columns: 1fr; } .passos > div { border-right: 0; border-bottom: 1px solid var(--rebite); } }
 
 /* cartões */
-.grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+.grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 980px) { .grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .grade { grid-template-columns: 1fr; } }
 .cartao { background: linear-gradient(180deg, var(--chapa), var(--bancada)); border: 1px solid var(--rebite); border-radius: 10px; padding: 22px 22px 20px; }
 .cartao svg { width: 26px; height: 26px; stroke: var(--latao); fill: none; stroke-width: 1.5; margin-bottom: 12px; }
 .cartao p { margin: 6px 0 0; color: var(--ferro); font-size: 15px; }
@@ -90,7 +99,8 @@ figure { margin: 0; } figcaption { color: var(--ferro-fraco); font-size: 13px; m
 .lista-check li::before { content: "◆"; position: absolute; left: 4px; top: 1px; color: var(--latao); font-size: 11px; }
 .conceitos { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: end; max-width: 460px; margin-left: auto; }
 .conceitos img { width: 100%; height: auto; box-shadow: 0 30px 70px -30px rgba(0,0,0,.9); }
-.vitrine figure figcaption { text-align: right; }
+.vitrine figure:has(.conceitos) figcaption { text-align: right; }
+@media (max-width: 860px) { .vitrine figure figcaption { text-align: left !important; } }
 .conceitos img { border-radius: 10px; border: 1px solid var(--rebite); background: #ccc; }
 
 /* honestidade */
@@ -98,6 +108,8 @@ figure { margin: 0; } figcaption { color: var(--ferro-fraco); font-size: 13px; m
 table { border-collapse: collapse; width: 100%; font-size: 15px; }
 td, th { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--rebite); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
+td code { word-break: break-all; }
+details .tabela { margin-top: 12px; }
 th { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--latao); background: var(--chapa); font-weight: 600; }
 .provado { color: var(--ok); font-weight: 600; } .falta { color: var(--aviso); font-weight: 600; }
 

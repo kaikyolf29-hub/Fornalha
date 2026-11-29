@@ -278,12 +278,18 @@ pub fn ler_versao(programa: Programa, saida: &str) -> Option<String> {
     }
 }
 
-/// "...erethea-1.0.3.abc" → "1.0.3".
+/// "...erethea-1.0.3.abc" → "1.0.3"; "...erethea-4.8.0-beta.2.8f43c43ca" → "4.8.0-beta.2" (sem o código
+/// da compilação no fim).
 fn versao_da_erethea(saida: &str) -> Option<String> {
     let resto = &saida[saida.find("erethea-")? + "erethea-".len()..];
-    let partes: Vec<&str> =
-        resto.split(['.', ' ', '\n']).take(3).take_while(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())).collect();
-    (partes.len() >= 2).then(|| partes.join("."))
+    let token: String = resto.chars().take_while(|c| !c.is_whitespace()).collect();
+    let mut partes: Vec<&str> = token.split('.').collect();
+    // o último pedaço é o código da compilação (hex com 7+ letras): fica de fora
+    if partes.len() > 1 && partes.last().is_some_and(|p| p.len() >= 7 && p.chars().all(|c| c.is_ascii_hexdigit())) {
+        partes.pop();
+    }
+    let v = partes.join(".");
+    (v.starts_with(|c: char| c.is_ascii_digit()) && v.contains('.')).then_some(v)
 }
 
 /// "4.6.1.stable" → "4.6" (vai em config/features do project.godot); na Erethea, "1.0.3 · 4.8.beta" → "4.8".

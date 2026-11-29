@@ -1172,3 +1172,15 @@ algum desses, avise aqui.
 1. Criador: rodar o TESTE_DO_CRIADOR.md no Windows (e, se quiser, no Linux).
 2. Com a placa NVIDIA nova: instalar os modelos de placa em Máquina e rodar a parte 9 do teste.
 3. Fase 5 (venda): pedida em 28/11 — seguir o [docs/PLANO_VENDA.md](docs/PLANO_VENDA.md) numa sessão nova.
+
+### Erethea 4.8.0-beta.2 e o pacote de IA dela (29/11)
+A sessão da Erethea avisou (HANDOFF dela, PRs #69 a #71) as ferramentas novas do MCP do editor:
+`run_script` (`source`/`path`, com `undo`/`redo`), `create_animation` (poses-chave → clipe `.glb` em
+`res://.erethea/clips/<modelo>/` e um pedido pronto do `apply_motion` no campo `fornalha`), `check_scene`
+(lê o `ai/contrato_da_engine.json` e mede a cena: personagens, animações, esqueleto, objetos, mapa) e
+`take_screenshot` com `save_to`. Feito aqui: o botão Baixar a Erethea passou para a **4.8.0-beta.2**
+(o número agora segue o da Godot; SHA-256 `e766a2ac…` do arquivo da release); a versão na janela lê o
+formato novo ("4.8.0-beta.2 · 4.8.beta"); o guia de cada projeto e os critérios do contrato mandam usar
+`check_scene`, `run_script`, `take_screenshot` com `save_to` e o `create_animation` → `apply_motion` (o
+`apply_motion` já aceita o pedido dela: `id` = caminho do clipe, `como`, `laco`). Falta provar: o pedido
+do `create_animation` rodando de ponta a ponta no PC do criador, com a Erethea aberta.

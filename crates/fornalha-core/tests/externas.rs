@@ -88,11 +88,23 @@ fn versoes() {
     assert_eq!(v, "1.0.3 · 4.8.beta");
     assert_eq!(externas::recurso_da_engine(&v), "4.8");
     assert_eq!(externas::recurso_da_engine("4.6.1.stable"), "4.6");
+    // a numeração nova (29/11), que segue a da Godot
+    let v = externas::ler_versao(Programa::Erethea, "4.8.beta.erethea-4.8.0-beta.2.8f43c43ca\n").unwrap();
+    assert_eq!(v, "4.8.0-beta.2 · 4.8.beta");
+    assert_eq!(externas::recurso_da_engine(&v), "4.8");
+    // sem a versão própria na saída, fica a da Godot
+    assert_eq!(externas::ler_versao(Programa::Erethea, "4.8.beta.official.abc1234\n").unwrap(), "4.8.beta");
 }
 
 #[test]
 fn versao_da_engine_para_o_project_godot() {
     assert_eq!(externas::recurso_da_engine("4.6.1.stable"), "4.6");
+    // a numeração nova (29/11), que segue a da Godot
+    let v = externas::ler_versao(Programa::Erethea, "4.8.beta.erethea-4.8.0-beta.2.8f43c43ca\n").unwrap();
+    assert_eq!(v, "4.8.0-beta.2 · 4.8.beta");
+    assert_eq!(externas::recurso_da_engine(&v), "4.8");
+    // sem a versão própria na saída, fica a da Godot
+    assert_eq!(externas::ler_versao(Programa::Erethea, "4.8.beta.official.abc1234\n").unwrap(), "4.8.beta");
     assert_eq!(externas::recurso_da_engine("4.8.beta4"), "4.8");
     assert_eq!(externas::recurso_da_engine(""), "4.6");
 }

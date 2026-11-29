@@ -42,7 +42,7 @@ Este jogo é feito pela IA (você) com duas ferramentas que trabalham juntas:
 - Fornalha: `http://127.0.0.1:{porta}/mcp` (a Fornalha aberta na bandeja). Sem ela aberta, use o stdio com o
   caminho do programa (`"<caminho>/fornalha" --mcp`); a janela da Fornalha, em **Agentes**, mostra o comando
   certo para copiar.
-- Erethea: `http://127.0.0.1:{pe}/mcp` (liga sozinho quando o projeto abre na Erethea 1.0.2 ou mais nova;
+- Erethea: `http://127.0.0.1:{pe}/mcp` (liga sozinho quando o projeto abre na Erethea 1.0.2 ou mais nova; as ferramentas run_script, check_scene e create_animation são da 4.8.0-beta.2 em diante;
   noutra porta, `ERETHEA_MCP_PORT=<porta>`; para desligar num projeto, `editor/erethea_fornalha/mcp_server=false`
   no `project.godot`). Ferramentas da cena, `take_screenshot`, `run_test`, `get_errors`,
   `build_fornalha_scenes`, `check_export`.
@@ -120,10 +120,18 @@ Este jogo é feito pela IA (você) com duas ferramentas que trabalham juntas:
 7. **Montar e testar**: `import_to_engine` e `run_test` (na Erethea roda também o teste de agente dela);
    veja as capturas e o vídeo. **Contrato com a Erethea**: `get_engine_contract` (e
    `ai/contrato_da_engine.json`) traz os esqueletos (nomes dos ossos, 5 dedos por mão, eixos), as animações
-   com o nome certo e a conferência da cena. Com o editor da Erethea aberto, monte pelo MCP dela
-   (`run_script` com o `montar.gd`, que tem desfazer), tire `take_screenshot` e confira cada critério do
-   contrato (a captura vai para `check_style` e `compare_reference` da Fornalha); sem o editor, o
-   `import_to_engine` roda o `montar.gd` sozinho.
+   com o nome certo e a conferência da cena. Com o editor da Erethea aberto (4.8.0-beta.2 ou mais nova),
+   use o MCP dela:
+   - `run_script` (`source` ou `path`; com `undo` e `redo`) para montar com o `montar.gd` ou mexer na cena;
+   - `check_scene` (`contract` = `ai/contrato_da_engine.json`) para conferir a cena inteira contra o
+     contrato: personagens, animações ligadas, esqueleto, objetos e mapa. Ela devolve, para cada
+     critério, `ok` e a chamada seguinte (`next`);
+   - `take_screenshot` com `save_to` (PNG no projeto) e depois `check_style` e `compare_reference` da
+     Fornalha com esse arquivo;
+   - `create_animation` (poses-chave por osso) para uma animação rápida. A resposta traz `fornalha`, um
+     pedido pronto: chame o `apply_motion` da Fornalha com aqueles `arguments` (ele confere com a régua,
+     corrige e grava no modelo; a Erethea reimporta sozinha).
+   Sem o editor, o `import_to_engine` roda o `montar.gd` sozinho.
 8. **Antes de vender**: `check_licenses` e `export_credits` (créditos obrigatórios, como ACCAD e 100STYLE).
 
 ## Regras

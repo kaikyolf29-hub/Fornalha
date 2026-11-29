@@ -78,7 +78,11 @@ modo real**.
   sa-east-1) criado; "matsu-loja" **pausado** (o criador pediu para excluir; o conector não exclui); "mirante" (app de
   notícias, em uso) intocado. Cloudflare: R2 `fornalha-instaladores` criado e vazio (reserva). GitHub Sponsors:
   revisão pendente; o site diz "em breve".
-- **Falta (só o criador):** ligar o repositório no Cloudflare Pages (root `site`, saída `publico`); Supabase →
+- **Site no ar pelo Cloudflare Workers (29/11):** o criador ligou o repositório pelo Workers Builds (não Pages): Worker
+  `fornalha3d`, `wrangler.jsonc` na raiz servindo `site/publico` como arquivos estáticos; ramo de produção
+  `claude/eloquent-brahmagupta-75ilfh`. O endereço é `*.workers.dev` (não `pages.dev`): trocar o SITE do app, os links de
+  volta da Stripe e o Site URL do Supabase quando o endereço final estiver confirmado.
+- **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); Supabase →
   Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.
 

@@ -1190,3 +1190,7 @@ Leva para a loja o de42205 (botão Baixar a Erethea na 4.8.0-beta.2 e o pacote d
 0.1.1 → 0.1.2 (Cargo.toml, tauri.conf.json, padrões do Instaladores e do loja-ci). Aqui: fmt, clippy -D warnings,
 cargo test --workspace e o teste do MCP verdes. Publicação pelo Instaladores com "publicar_na_loja" depois do CI completo
 verde no Windows e no Linux.
+**Publicada (29/11, ~11:50 UTC):** CI completo do cd03308 verde (inclusive as gerações de verdade e os testes de engine
+na Erethea 4.8.0-beta.2), Instaladores com publicar_na_loja verde; a loja mostra "0.1.2 acesso antecipado" (commit
+cd03308) e os quatro downloads baixados daqui conferem com o SHA-256 do registro: Windows 4,9 MB, .deb e .rpm 8,0 MB
+(Supabase), AppImage 86 MB (R2).

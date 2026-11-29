@@ -62,7 +62,7 @@ jobs:
           npm ci
           node teste.mjs "$GITHUB_WORKSPACE/target/debug/fornalha-cli$( [ "$RUNNER_OS" = Windows ] && echo .exe )"
 
-      - name: Loja (site e Functions): webhook da Stripe, chave assinada, registro da compra
+      - name: Loja - webhook da Stripe, chave assinada e registro da compra
         shell: bash
         working-directory: site
         run: npm test

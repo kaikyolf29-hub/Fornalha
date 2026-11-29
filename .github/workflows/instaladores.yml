@@ -24,9 +24,10 @@ permissions:
   contents: read
   id-token: write
 
+# um push novo cancela o teste do push anterior, mas nunca uma publicação na loja (Run workflow)
 concurrency:
-  group: instaladores-${{ github.ref }}
-  cancel-in-progress: true
+  group: instaladores-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   CARGO_TERM_COLOR: always

@@ -1442,14 +1442,94 @@ def tarefa_roupa(t):
 def tarefa_codigo(t):
     """Fazer por código: o script Python que a IA escreveu roda aqui, com o bpy, a pasta do projeto
     (PROJETO), o arquivo de saída (SAIDA, .glb) e, se pedido, um modelo de partida já importado
-    (ENTRADA). O que estiver na cena no fim sai em SAIDA (se o código não exportou) e numa prévia."""
+    (ENTRADA). O que estiver na cena no fim sai em SAIDA (se o código não exportou) e numa prévia.
+    Peças prontas da Fornalha à mão (issue #2): material(...) do pacote CC0, nova_animacao(...),
+    girar(...) e ajustar(...) no esqueleto de ENTRADA; no fim, as animações que o código criou ou
+    mexeu passam pela mesma régua do check_motion (com a correção automática)."""
     import contextlib
     import io
 
+    import fc_estudio
+    import fc_pbr
+    from mathutils import Euler
+
     entrada = t.get("entrada")
-    if entrada:
-        _importar(entrada)
+    objs_entrada = _importar(entrada) if entrada else []
+    arm = next((o for o in objs_entrada if o.type == "ARMATURE"), None)
+    if arm is not None:
+        # as animações que o personagem já tinha continuam no arquivo
+        for a in bpy.data.actions:
+            a.use_fake_user = True
+            if "|" in a.name:
+                a.name = a.name.split("|")[-1]
     saida = t.get("saida")
+    tocadas = []
+
+    def _precisa_esqueleto():
+        if arm is None:
+            raise ValueError("este código mexe em animação: passe entrada = um personagem do projeto (com esqueleto)")
+
+    def material(nome, tipo="tecido", cor=None):
+        """Material PBR do pacote CC0 da Fornalha (os mesmos da Forja). Tipos: """ + ", ".join(sorted(fc_pbr.BIBLIOTECA)) + """.
+        Sem o pacote baixado, sai uma cor lisa no lugar (o modelo continua saindo)."""
+        return fc_pbr.material(nome, tipo, cor)
+
+    def nova_animacao(nome, quadros=30, laco=False, base=None):
+        """Cria a animação `nome` no personagem de ENTRADA (30 quadros por segundo). `base` = o nome de uma
+        animação que ele já tem, para copiar e ajustar; sem base, começa da pose de descanso."""
+        _precisa_esqueleto()
+        if base:
+            origem = bpy.data.actions.get(base)
+            if origem is None:
+                raise ValueError(f"a animação {base} não existe; o personagem tem: {', '.join(sorted(x.name for x in bpy.data.actions))}")
+            if base == nome:
+                # mexer na própria animação (sem cópia)
+                fc_estudio._usar(arm, origem)
+                tocadas.append(origem)
+                return origem
+            acao = origem.copy()
+        else:
+            acao = bpy.data.actions.new(nome)
+        velha = bpy.data.actions.get(nome)
+        if velha is not None and velha is not acao:
+            bpy.data.actions.remove(velha)
+        acao.name = nome
+        acao.use_fake_user = True
+        acao["laco"] = bool(laco)
+        fc_estudio._usar(arm, acao)
+        if not base:
+            for pb in arm.pose.bones:
+                pb.rotation_mode = "QUATERNION"
+                pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+                pb.location = (0.0, 0.0, 0.0)
+            for q in (1, max(2, int(quadros))):
+                for pb in arm.pose.bones:
+                    pb.keyframe_insert("rotation_quaternion", frame=q, group=pb.name)
+        tocadas.append(acao)
+        return acao
+
+    def girar(osso, quadro, graus, acao=None):
+        """Gira o osso no quadro (graus em x, y e z, no eixo do próprio osso) e grava a chave."""
+        _precisa_esqueleto()
+        if osso not in arm.pose.bones:
+            raise ValueError(f"o osso {osso} não existe; ossos: {', '.join(b.name for b in arm.pose.bones)}")
+        if acao is not None:
+            fc_estudio._usar(arm, acao)
+            if acao not in tocadas:
+                tocadas.append(acao)
+        pb = arm.pose.bones[osso]
+        pb.rotation_mode = "QUATERNION"
+        bpy.context.scene.frame_set(int(quadro))
+        pb.rotation_quaternion = Euler([math.radians(float(g)) for g in graus], "XYZ").to_quaternion()
+        pb.keyframe_insert("rotation_quaternion", frame=int(quadro), group=osso)
+
+    def ajustar(acao, edicoes, suavizar=6):
+        """Os mesmos ajustes do edit_motion (giro [x,y,z,w] e mover [x,y,z] no mundo do glTF), suaves."""
+        _precisa_esqueleto()
+        if acao not in tocadas:
+            tocadas.append(acao)
+        return fc_estudio.editar(arm, acao, edicoes, int(suavizar))
+
     ambiente = {
         "__name__": "__codigo_da_ia__",
         "bpy": bpy,
@@ -1460,7 +1540,14 @@ def tarefa_codigo(t):
         "PROJETO": t["projeto"],
         "SAIDA": saida,
         "ENTRADA": entrada,
+        "ARMADURA": arm,
+        "OSSOS": [b.name for b in arm.pose.bones] if arm is not None else [],
+        "ANIMACOES": sorted(x.name for x in bpy.data.actions),
         "exportar_glb": c.exportar_glb,
+        "material": material,
+        "nova_animacao": nova_animacao,
+        "girar": girar,
+        "ajustar": ajustar,
     }
     texto = io.StringIO()
     erro = None
@@ -1476,8 +1563,22 @@ def tarefa_codigo(t):
                 "detalhe": traceback.format_exc()[-3000:]}
     malhas = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render]
     arquivos = {}
+    movimento = None
+    if erro is None and arm is not None and tocadas and t.get("conferir", True):
+        # a régua do movimento (dedos, pé no chão, tremedeira, juntas) nas animações do código
+        import fc_conferir
+
+        unicas = list(dict.fromkeys(tocadas))
+        conf, res, correcoes, antes = _conferir_e_corrigir(t, objs_entrada, arm, unicas, t.get("corrigir", True))
+        movimento = {"aprovado": all(r["aprovado"] for r in res), "animacoes": res, "correcoes": correcoes or None,
+                     "problemas_antes_da_correcao": antes, "regras_do_corpo": fc_conferir.regras_do_corpo()}
+        if saida and t.get("previa", True):
+            f = fc_conferir.folha(os.path.splitext(saida)[0] + ".movimento.png", conf, res, unicas, todos=True)
+            if f:
+                arquivos["movimento"] = f["arquivo"]
+        fc_estudio._usar(arm, unicas[0])
     if erro is None and saida:
-        if not os.path.isfile(saida) and malhas:
+        if not os.path.isfile(saida) and (malhas or arm is not None):
             c.exportar_glb(saida)
         if os.path.isfile(saida):
             arquivos["modelo"] = saida
@@ -1487,6 +1588,7 @@ def tarefa_codigo(t):
             c.renderizar(caminho, malhas, amostras=int(t.get("amostras", 16)))
             arquivos["previa"] = caminho
     return {"arquivos": arquivos, "saida_do_codigo": texto.getvalue()[-6000:], "erro_do_codigo": erro,
+            "movimento": movimento, "animacoes": sorted(x.name for x in bpy.data.actions if x.use_fake_user or x.users),
             "estatisticas": estatisticas(malhas) if malhas else {}}
 
 

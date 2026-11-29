@@ -37,6 +37,10 @@ pub struct ArgsCodigo {
     pub segundos: Option<u64>,
     /// Prévia renderizada do resultado (padrão: sim).
     pub previa: Option<bool>,
+    /// Passar as animações que o código criou ou mexeu pela régua do movimento (padrão: sim).
+    pub conferir: Option<bool>,
+    /// Corrigir sozinho o que a régua reprovar (padrão: sim).
+    pub corrigir: Option<bool>,
 }
 
 /// O caminho fica dentro do projeto? (relativo, sem "..", ou absoluto dentro da raiz)
@@ -88,6 +92,7 @@ pub async fn rodar(f: &Fornalha, a: ArgsCodigo, quem: &str) -> Resultado<Value> 
     let tarefa = json!({
         "tarefa": "codigo", "codigo": a.codigo, "projeto": p.raiz, "saida": saida, "entrada": entrada,
         "previa": a.previa.unwrap_or(true), "previa_arquivo": previa,
+        "conferir": a.conferir.unwrap_or(true), "corrigir": a.corrigir.unwrap_or(true),
     });
     let r = crate::geracao::forjar_com_tempo(f, &tarefa, Duration::from_secs(tempo)).await?;
     let rel = |c: &Path| crate::geracao::rel(&p.raiz, c);
@@ -110,6 +115,9 @@ pub async fn rodar(f: &Fornalha, a: ArgsCodigo, quem: &str) -> Resultado<Value> 
     if previa.is_file() {
         arquivos.insert("previa".into(), json!(rel(&previa)));
     }
+    if let Some(m) = r["arquivos"]["movimento"].as_str() {
+        arquivos.insert("movimento".into(), json!(rel(Path::new(m))));
+    }
     arquivos.insert("codigo".into(), json!(rel(&arq_codigo)));
     f.avisar_ponte(arquivos.values().filter_map(|v| v.as_str()).map(String::from).collect());
     let tem_modelo = arquivos.contains_key("modelo");
@@ -117,10 +125,17 @@ pub async fn rodar(f: &Fornalha, a: ArgsCodigo, quem: &str) -> Resultado<Value> 
         "ok": true,
         "arquivos": arquivos,
         "estatisticas": r["estatisticas"],
+        "animacoes": r["animacoes"],
+        // a régua do movimento nas animações que o código criou ou mexeu (null quando não mexeu em animação)
+        "movimento": r["movimento"],
         "saida_do_codigo": r["saida_do_codigo"],
         "segundos_blender": r["segundos"],
         "dica": if tem_modelo {
-            "Olhe a prévia antes de dar por pronto. Para limpar (tamanho real, pivô no chão, colisão) e pôr no jogo, use generate_3d com entrada = o modelo; para um personagem, create_skeleton e check_motion."
+            if r["movimento"].is_object() {
+                "Olhe a prévia e a folha do movimento (a régua já conferiu e corrigiu o que deu). Se ainda reprovar, ajuste o código ou use show_motion/edit_motion. Para pôr no jogo: import_to_engine."
+            } else {
+                "Olhe a prévia antes de dar por pronto. Para limpar (tamanho real, pivô no chão, colisão) e pôr no jogo, use generate_3d com entrada = o modelo; para um personagem, create_skeleton e check_motion."
+            }
         } else {
             "O código rodou, mas a cena terminou sem malha: nada foi gravado. Crie os objetos na cena (ou exporte você mesmo para SAIDA)."
         },

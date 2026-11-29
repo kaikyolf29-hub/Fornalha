@@ -42,6 +42,18 @@ Só melhorar o que a pessoa vê; o que já funciona fica como está.
 - **Versão visível na janela:** todo instalador sai como 0.1.0, e o reinstalador só diz "Já instalado". Mostrar
   na janela (Ajustes e rodapé) a versão com a data e o código da compilação, para a pessoa saber se atualizou.
 
+### Fazer por código completo (29/11, issue #2)
+O `run_blender_code` ganhou as peças prontas da Fornalha: `material(nome, tipo, cor)` com os materiais PBR
+CC0 do pacote (iguais aos da Forja; sem o pacote, cor lisa) e, com `entrada` = um personagem com esqueleto,
+`ARMADURA`, `OSSOS`, `ANIMACOES`, `nova_animacao(nome, quadros, laco, base)`, `girar(osso, quadro, graus)` e
+`ajustar(acao, edicoes)` (os ajustes do edit_motion). As animações que o código cria ou mexe passam pela
+**mesma régua do check_motion** (com a correção automática; `conferir`/`corrigir` desligam) e voltam em
+`movimento`, com a folha (`.movimento.png`) e as `regras_do_corpo`; as animações que o personagem já tinha
+continuam no arquivo. Provado aqui com o Blender (tests/codigo.rs): personagem da Forja acenando (régua
+aprova), capa com o material de couro no glb, tremedeira de propósito (régua reprova e diz "tremedeira"),
+animação sem personagem dá erro com a linha. Guia (AGENTS.md) e descrição da ferramenta explicam. Falta
+provar no PC do criador. Fica para depois: a lista na janela do que a IA fez por código.
+
 ### Fase 5 — venda (decidida em 28/11, começa numa sessão nova)
 O criador pediu a venda. Decisões e a montagem estão em **[docs/PLANO_VENDA.md](docs/PLANO_VENDA.md)**:
 código público (todos os direitos reservados), instalador pronto só para quem paga pelo site, versão de teste

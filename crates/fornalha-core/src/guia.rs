@@ -105,8 +105,12 @@ Este jogo é feito pela IA (você) com duas ferramentas que trabalham juntas:
    melhor caminho (peça paramétrica, ajuste fino numa malha, algo que as ferramentas prontas não fazem),
    mande o script Python do Blender em `run_blender_code` (bpy, PROJETO, SAIDA, ENTRADA): ele roda em
    segundo plano com tempo-limite, devolve a prévia para você conferir e o erro com a linha; o código fica
-   guardado ao lado e entra no recibo. Mantenha a coerência com o projeto (paleta e escala da bíblia,
-   metros, o esqueleto do contrato para personagens). **Mundo**: escreva o plano do mapa
+   guardado ao lado e entra no recibo. Use as peças prontas: `material(nome, tipo, cor)` (os materiais
+   PBR do pacote, iguais aos da Forja) e, com `entrada` = um personagem, `nova_animacao`, `girar` e
+   `ajustar` no esqueleto dele; as animações do código passam pela régua do movimento (dedos, pé no
+   chão, tremedeira) com correção, e a conferência volta na resposta. Mantenha a coerência com o
+   projeto (paleta e escala da bíblia, metros, o esqueleto do contrato para personagens). As ferramentas
+   prontas continuam sendo o caminho mais seguro; o código é para o que elas não fazem. **Mundo**: escreva o plano do mapa
    e use `generate_map` (relevo, rio, estradas, vila, masmorra, vegetação, luz da hora; olhe o `mapa.png`,
    as medidas e as fotos de cada região no `run_test`); a vila usa as casas que você montou
    (`regioes[].casas`); `generate_blockout` só para um teste rápido.

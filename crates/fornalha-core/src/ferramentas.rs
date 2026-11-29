@@ -554,7 +554,8 @@ pub fn lista() -> Vec<Ferramenta> {
         Ferramenta {
             nome: "run_blender_code",
             titulo: "Fazer por código (Python do Blender)",
-            descricao: "Quando código é o melhor caminho (peça que as ferramentas prontas não fazem, objeto paramétrico, ajuste fino numa malha), mande o seu script Python do Blender: ele roda em segundo plano, em prioridade baixa, com tempo-limite, e o que ficar na cena sai em .glb com uma prévia para você conferir. No código você tem bpy, bmesh, Vector, Matrix, math, PROJETO (a pasta do projeto), SAIDA (o .glb de saída), ENTRADA (o modelo de partida, se pedido, já importado) e exportar_glb(caminho). Use metros, +Z para cima no Blender (sai +Y para cima no glTF) e materiais Principled BSDF. Erro no código volta com a linha para você consertar. O código fica guardado ao lado (.codigo.py) e o resultado entra nos recibos. Depois: generate_3d com entrada para limpar (tamanho, pivô, colisão) e import_to_engine.",
+            descricao: "Quando código é o melhor caminho (peça que as ferramentas prontas não fazem, objeto paramétrico, ajuste fino, textura ou movimento sob medida), mande o seu script Python do Blender: roda em segundo plano, em prioridade baixa, com tempo-limite, e o que ficar na cena sai em .glb com uma prévia para você conferir. No código você tem: bpy, bmesh, Vector, Matrix, math, PROJETO (pasta do projeto), SAIDA (o .glb de saída), ENTRADA (o modelo de partida, já importado), exportar_glb(caminho) e as peças prontas da Fornalha: material(nome, tipo, cor) com os materiais PBR CC0 do pacote (aco, ferro_velho, ouro, cota_de_malha, couro, couro_escuro, tecido, tecido_grosso, madeira, pedra, telha, terra, grama, casca, reboco, viga, rocha…; sem o pacote sai cor lisa); e, com ENTRADA = um personagem com esqueleto: ARMADURA, OSSOS, ANIMACOES, nova_animacao(nome, quadros, laco, base) (base = copiar uma animação que ele já tem), girar(osso, quadro, (x, y, z) em graus, no eixo do osso) e ajustar(acao, edicoes) (os mesmos ajustes do edit_motion). As animações que o código criou ou mexeu passam pela mesma régua do check_motion (dedos, pé no chão, tremedeira, juntas; com a correção automática) e voltam em movimento, com a folha da animação. Use metros, +Z para cima no Blender (sai +Y no glTF). Erro no código volta com a linha. O código fica guardado ao lado (.codigo.py) e o resultado entra nos recibos. Para usar um clipe do banco como base: apply_motion antes e depois nova_animacao(base=...).",
+
             esquema: json!({"type": "object", "properties": {
                 "projeto": projeto_opcional(),
                 "codigo": {"type": "string", "description": "O script Python (bpy)."},
@@ -563,7 +564,9 @@ pub fn lista() -> Vec<Ferramenta> {
                 "nome": {"type": "string"},
                 "descricao": {"type": "string", "description": "O que o código faz (vai no recibo)."},
                 "segundos": {"type": "integer", "minimum": 10, "maximum": 1800, "description": "Tempo-limite (padrão 300)."},
-                "previa": {"type": "boolean"}},
+                "previa": {"type": "boolean"},
+                "conferir": {"type": "boolean", "description": "Passar as animações do código pela régua do movimento (padrão: sim)."},
+                "corrigir": {"type": "boolean", "description": "Corrigir sozinho o que a régua reprovar (padrão: sim)."}},
                 "required": ["codigo"]}),
             so_leitura: false,
         },

@@ -63,6 +63,11 @@ test("registrar a compra: só pago, e-mail em minúsculas, grava no Supabase sem
   assert.equal(linha.moeda, "brl");
   assert.equal(linha.chave, r.chave);
   assert.equal(dataDe(1_800_000_000), "2027-01-15");
+  // cupom de 100%: a Stripe manda "no_payment_required" e a chave sai do mesmo jeito
+  const gratis = await registrarCompra(env, { id: "cs_live_cupom", payment_link: LINKS_DA_FORNALHA[0], payment_status: "no_payment_required", created: 1_800_000_000, customer_details: { email: "a@b.com" }, currency: "brl", amount_total: 0 });
+  assert.ok(gratis && gratis.chave.startsWith("FORNALHA-"));
+  // pagamento ainda não confirmado (Pix/boleto pendente) não vira chave
+  assert.equal(await registrarCompra(env, { id: "cs_live_pendente", payment_link: LINKS_DA_FORNALHA[0], payment_status: "unpaid", created: 1_800_000_000 }), null);
 });
 
 test("só compra feita pelos links da Fornalha vira chave (a conta vende outros produtos)", async () => {

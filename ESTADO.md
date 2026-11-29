@@ -90,6 +90,10 @@ modo real**.
   registrado. Achado e corrigido: um push cancelava a publicação em andamento (mesma fila); agora a publicação tem fila
   própria. Limite: o Worker grátis aceita até 100 MB por envio (o CI avisa e falha acima disso).
 - **Supabase Auth (29/11, feito pelo criador):** Site URL `https://fornalha3d.trama-kaiky.workers.dev` e Redirect URL `https://fornalha3d.trama-kaiky.workers.dev/**` (conferido no print).
+- **Compra de teste sem gastar (29/11, pedido do criador):** cupom de 100% `TESTEFORNALHA` (uso único, vence 30/11 ~02:40
+  UTC, só o produto da Fornalha; coupon `y2u62L3r`, promo `promo_1Ugy2mD1K5eXbkaBLPRqZMSK`); o link em português aceita
+  códigos promocionais (`allow_promotion_codes`). A loja passou a aceitar `payment_status = no_payment_required` (compra de
+  R$ 0 por cupom; só o criador cria cupons). Função `loja` versão 4.
 - **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); ~~URL Configuration do Supabase~~ (feito); Supabase →
   Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.

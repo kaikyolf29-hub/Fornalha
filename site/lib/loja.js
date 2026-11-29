@@ -111,7 +111,8 @@ async function supabase(env, metodo, caminho, corpo, extra = {}) {
  * A chave sai da data da sessão (não da hora de agora): a mesma compra gera sempre a mesma chave.
  */
 export async function registrarCompra(env, sessao) {
-  if (!ehDaFornalha(sessao) || sessao.payment_status !== "paid") return null;
+  // "no_payment_required": compra de R$ 0 com cupom de 100% (só o criador cria cupons, na Stripe)
+  if (!ehDaFornalha(sessao) || !["paid", "no_payment_required"].includes(sessao.payment_status)) return null;
   const email = ((sessao.customer_details && sessao.customer_details.email) || sessao.customer_email || "").toLowerCase();
   const chave = await gerarChave({ compra: sessao.id, email, data: dataDe(sessao.created) }, env.CHAVE_PRIVADA_ASSINATURA);
   await supabase(

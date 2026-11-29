@@ -1184,3 +1184,9 @@ formato novo ("4.8.0-beta.2 · 4.8.beta"); o guia de cada projeto e os critério
 `check_scene`, `run_script`, `take_screenshot` com `save_to` e o `create_animation` → `apply_motion` (o
 `apply_motion` já aceita o pedido dela: `id` = caminho do clipe, `como`, `laco`). Falta provar: o pedido
 do `create_animation` rodando de ponta a ponta no PC do criador, com a Erethea aberta.
+
+### Versão 0.1.2 (29/11, "Pode" do criador)
+Leva para a loja o de42205 (botão Baixar a Erethea na 4.8.0-beta.2 e o pacote de IA dela no guia e no contrato). Número
+0.1.1 → 0.1.2 (Cargo.toml, tauri.conf.json, padrões do Instaladores e do loja-ci). Aqui: fmt, clippy -D warnings,
+cargo test --workspace e o teste do MCP verdes. Publicação pelo Instaladores com "publicar_na_loja" depois do CI completo
+verde no Windows e no Linux.

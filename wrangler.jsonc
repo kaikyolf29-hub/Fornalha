@@ -1,9 +1,15 @@
-// Site da Fornalha 3D como Worker só de arquivos estáticos (Cloudflare Workers Builds, ligado ao GitHub).
-// As páginas ficam em site/publico; a loja (pagamento, chave, download) roda no Supabase, não aqui.
+// Site da Fornalha 3D no Cloudflare Workers (Workers Builds, ligado ao GitHub; cada push no ramo de produção publica).
+// As páginas são arquivos estáticos de site/publico. O código em site/worker só cuida dos instaladores grandes no R2.
+// A loja (pagamento, chave, download comum) roda no Supabase, não aqui.
 {
   "name": "fornalha3d",
+  "main": "site/worker/index.js",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "./site/publico"
-  }
+    "directory": "./site/publico",
+    "binding": "ASSETS"
+  },
+  "r2_buckets": [
+    { "binding": "INSTALADORES", "bucket_name": "fornalha-instaladores" }
+  ]
 }

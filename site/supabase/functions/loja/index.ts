@@ -15,6 +15,8 @@ const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const SERVICO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const BALDE = "instaladores";
+// instaladores grandes (mais de 50 MB) ficam no R2, servidos pelo Worker do site
+const SITE = "https://fornalha3d.trama-kaiky.workers.dev";
 // só este repositório (nome e número fixo, que não muda se alguém recriar um repositório com o mesmo nome)
 const REPOSITORIO = "kaikyolf29-hub/Fornalha";
 const REPOSITORIO_ID = "1465016065";
@@ -153,6 +155,7 @@ async function rota(req: Request, caminho: string, url: URL): Promise<Response> 
     const v = await versaoAtual();
     const arq = v && v.arquivos && v.arquivos[so];
     if (!arq) return new Response("Ainda não há versão publicada para este sistema. / No published version for this system yet.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
+    if (arq.startsWith("r2:")) return Response.redirect(`${SITE}/r2/baixar/${arq.slice(3)}`, 302);
     return Response.redirect(await assinarDownload(arq, arq.split("/").pop()!), 302);
   }
 
@@ -162,11 +165,18 @@ async function rota(req: Request, caminho: string, url: URL): Promise<Response> 
 
   if (caminho === "/ci/enviar" && req.method === "POST") {
     await conferirCI(req);
-    const { commit, sistema, arquivo, sha256, tamanho } = await req.json();
+    const { commit, sistema, arquivo, sha256, tamanho, destino } = await req.json();
     if (!COMMIT.test(commit) || !(sistema in SISTEMAS) || !NOME_ARQUIVO.test(arquivo) || !/^[0-9a-f]{64}$/.test(sha256)) {
       return json({ erro: "dados inválidos" }, 400);
     }
     const caminhoArq = `compilacoes/${commit}/${sistema}/${arquivo}`;
+    if (destino === "r2") {
+      // o CI já guardou no R2 pelo Worker do site (que confere o mesmo token); aqui só fica registrado
+      await rest("POST", "arquivos?on_conflict=commit,sistema", [{ commit, sistema, caminho: `r2:${caminhoArq}`, sha256, tamanho: tamanho || null }], {
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+      return json({ registrado: `r2:${caminhoArq}` });
+    }
     const r = await fetch(`${URL_SUPABASE}/storage/v1/object/upload/sign/${BALDE}/${caminhoArq}`, {
       method: "POST",
       headers: { apikey: SERVICO, authorization: `Bearer ${SERVICO}`, "x-upsert": "true" },

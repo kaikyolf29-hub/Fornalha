@@ -71,7 +71,7 @@ A loja está no modo real, então o teste é uma compra de verdade que você est
 - GitHub Sponsors: quando o GitHub aprovar, me avise e eu ponho o link.
 
 ## Limites do plano grátis (para acompanhar)
-- **Storage do Supabase**: 1 GB no total, 50 MB por arquivo e 5 GB de download por mês (≈ 300 downloads de um
+- **Storage do Supabase**: 1 GB no total, 50 MB por arquivo (o que passar disso vai sozinho para o R2, pelo Worker do site, até 100 MB) e 5 GB de download por mês (≈ 300 downloads de um
   instalador de 15 MB). Se o AppImage passar de 50 MB, ele não vai para a loja (o CI avisa) e ficam o .exe, o .deb e o
   .rpm. Quando apertar: mudar os downloads para o R2 (já criado; não cobra a saída de dados).
 - **Projeto grátis do Supabase pausa depois de 1 semana sem uso**. As visitas ao site contam como uso; se pausar, é

@@ -4,6 +4,6 @@
   "type": "module",
   "description": "Site e loja da Fornalha 3D (Cloudflare Pages + Functions). Sem dependências.",
   "scripts": {
-    "test": "node --test testes/loja.test.mjs"
+    "test": "node --test testes/loja.test.mjs testes/worker.test.mjs"
   }
 }

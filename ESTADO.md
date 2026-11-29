@@ -109,7 +109,10 @@ modo real**.
 - **Versão 0.1.1 (29/11, "pode" do criador):** número sobe de 0.1.0 para 0.1.1 (Cargo.toml, tauri.conf.json, padrões
   do Instaladores e do loja-ci) — leva o "fazer por código" do issue #2 (e44d8a9) para a loja. Aqui: fmt, clippy -D
   warnings, cargo test --workspace e o teste do MCP verdes. Publicação pelo Instaladores com "publicar_na_loja" depois do
-  CI verde no Windows e no Linux.
+  CI verde no Windows e no Linux. **Publicada (29/11, ~06:00 UTC):** CI completo do 8810195 verde (inclusive as gerações
+  de verdade), Instaladores com publicar_na_loja verde; a loja mostra "0.1.1 acesso antecipado" (commit 8810195) e os
+  quatro downloads baixados daqui conferem com o SHA-256 do registro: Windows 4,9 MB, .deb e .rpm 8,0 MB (Supabase),
+  AppImage 86 MB (R2).
 - **Cupom da família (29/11, pedido do criador):** `FAMILIAFORJA`, 100%, até 5 usos, vence 31/12/2026 23:59 (Brasília), só
   o produto da Fornalha (coupon `22czZNeK`, promo `promo_1Ugyo5D1K5eXbkaB9tjmr01J`). Vale nos dois links (pt e en).
 - **Conta primeiro? (29/11, pergunta do criador):** fica "comprar primeiro": o e-mail do pagamento vira a conta (Minha conta

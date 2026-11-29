@@ -8,7 +8,7 @@
 1. O site (`https://fornalha3d.trama-kaiky.workers.dev`, Cloudflare Workers ligado ao GitHub, só páginas estáticas da pasta `site/publico`) mostra a
    Fornalha, o preço, o botão **Comprar** e o botão de baixar a **versão de teste** (14 dias, tudo liberado).
 2. **Comprar** abre um **link de pagamento da Stripe** (modo real): **R$ 79** para quem está no Brasil (cartão ou
-   Pix) e **US$ 15** fora. Na fatura aparece "STERLING AI* FORNALHA 3D".
+   Pix) e **US$ 15** fora. Na fatura aparece "<PREFIXO DA CONTA>* FORNALHA 3D" (hoje STERLING AI; vai virar HAVOCSTAR).
 3. A Stripe avisa a função **"loja"** no Supabase (webhook com assinatura conferida). A função grava a compra e
    gera a **chave de ativação**, assinada com a chave privada da loja, que **nunca sai do banco**.
 4. A Stripe manda a pessoa para a página **Obrigado**, que mostra a chave e os botões de baixar.
@@ -69,6 +69,9 @@ A loja está no modo real, então o teste é uma compra de verdade que você est
 - (Opcional) Stripe → **Settings → Customer emails** → ligar **Successful payments** (recibo por e-mail).
 - (Opcional) Supabase → matsu-loja → **Settings → General → Delete project**, se quiser apagar de vez (apaga para sempre).
 - GitHub Sponsors: quando o GitHub aprovar, me avise e eu ponho o link.
+- Trocar o nome da conta para **HavocStar** (decidido em 29/11): Stripe → **Settings → Business → Public details** (tela em
+  inglês) → **Public business name** `HavocStar`, **Statement descriptor** `HAVOCSTAR`, **Shortened descriptor**
+  `HAVOCSTAR` → enviar a logo nova em **Settings → Business → Branding** → **Save**. Nada na loja precisa mudar.
 
 ## Limites do plano grátis (para acompanhar)
 - **Storage do Supabase**: 1 GB no total, 50 MB por arquivo (o que passar disso vai sozinho para o R2, pelo Worker do site, até 100 MB) e 5 GB de download por mês (≈ 300 downloads de um

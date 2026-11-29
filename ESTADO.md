@@ -104,9 +104,9 @@ modo real**.
   e 1 no celular; botões de baixar em grade de colunas iguais (antes larguras desencontradas; AppImage quebrava linha);
   tabela do SHA-256 sem rolagem lateral (hash quebra); rótulos pequenos sem a linha quebrada no celular; legenda da
   estação Agentes alinhada à esquerda; botões Comprar/Testar com a largura toda no celular; data da versão sem quebrar.
-- **Nome e logo da Stripe:** o criador vai trocar o nome "Sterling AI". Não quebra nada (links, webhook e chaves não
-  dependem do nome); se mudar o **prefixo da fatura** (statement descriptor), atualizar a frase "STERLING AI* FORNALHA 3D"
-  do site (`site/gerar/inicio.py`).
+- **Nome e logo da Stripe:** o criador vai trocar o nome "Sterling AI"; nome escolhido (ele mandou eu decidir): **HavocStar**
+  (Public business name `HavocStar`, prefixo da fatura `HAVOCSTAR`; "HAVOCSTAR* FORNALHA 3D" tem os 22 caracteres do limite).
+  Não quebra nada (links, webhook e chaves não dependem do nome). O site não cita mais o nome da empresa na frase da fatura.
 - **Falta (só o criador):** a compra de teste com o cupom `TESTEFORNALHA`; Minha conta; revisar termos e privacidade;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** publicar versão nova na loja; link do GitHub Sponsors.
 

@@ -36,7 +36,8 @@
     return config;
   }
   function botoesDeBaixar(sistemas) {
-    return (sistemas || []).map((s) => `<a class="botao" href="${API}/baixar?so=${s}">${T.baixar} · ${NOMES[s] || s}</a>`).join(" ");
+    const ordem = ["windows", "deb", "rpm", "appimage"];
+    return [...(sistemas || [])].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b)).map((s) => `<a class="botao" href="${API}/baixar?so=${s}">${T.baixar} · ${NOMES[s] || s}</a>`).join(" ");
   }
   function chaveHtml(chave) {
     return `<div class="chave" id="chave-texto">${esc(chave)}</div><p><button class="botao" data-copiar>${T.copiar}</button></p>`;

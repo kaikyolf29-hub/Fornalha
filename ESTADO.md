@@ -83,6 +83,12 @@ modo real**.
   `claude/eloquent-brahmagupta-75ilfh`. **Endereço: https://fornalha3d.trama-kaiky.workers.dev** (no ar, conferido: páginas,
   fotos, fontes e cabeçalhos de segurança; `.html` redireciona para o endereço sem `.html` mantendo o `?session_id`). O app,
   os links de volta da Stripe e os documentos foram trocados para ele.
+- **Primeira versão na loja (29/11, "pode publicar" do criador):** Run workflow do Instaladores com `publicar_na_loja`
+  no commit `08eab23`: Windows (.exe, 4,9 MB), .deb e .rpm (7,9 MB) no Storage do Supabase e o **AppImage (86 MB) no R2**
+  pelo Worker do site (`site/worker`, token OIDC conferido no próprio Worker; pedido do criador: "passou de 50 MB, manda
+  pro R2"). Versão "0.1.0 acesso antecipado" publicada; os quatro downloads baixados daqui conferem com o SHA-256
+  registrado. Achado e corrigido: um push cancelava a publicação em andamento (mesma fila); agora a publicação tem fila
+  própria. Limite: o Worker grátis aceita até 100 MB por envio (o CI avisa e falha acima disso).
 - **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); Supabase →
   Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.

@@ -94,6 +94,8 @@ modo real**.
   UTC, só o produto da Fornalha; coupon `y2u62L3r`, promo `promo_1Ugy2mD1K5eXbkaBLPRqZMSK`); o link em português aceita
   códigos promocionais (`allow_promotion_codes`). A loja passou a aceitar `payment_status = no_payment_required` (compra de
   R$ 0 por cupom; só o criador cria cupons). Função `loja` versão 4.
+- **Cupom da família (29/11, pedido do criador):** `FAMILIAFORJA`, 100%, até 5 usos, vence 31/12/2026 23:59 (Brasília), só
+  o produto da Fornalha (coupon `22czZNeK`, promo `promo_1Ugyo5D1K5eXbkaB9tjmr01J`). Vale nos dois links (pt e en).
 - **Conta primeiro? (29/11, pergunta do criador):** fica "comprar primeiro": o e-mail do pagamento vira a conta (Minha conta
   entra por link no e-mail). O site passou a dizer isso embaixo do botão Comprar (pt e en).
 - **Cupons (29/11):** o link em inglês também aceita códigos promocionais (`allow_promotion_codes` ligado pelo conector).

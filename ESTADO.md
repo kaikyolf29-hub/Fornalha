@@ -89,7 +89,8 @@ modo real**.
   pro R2"). Versão "0.1.0 acesso antecipado" publicada; os quatro downloads baixados daqui conferem com o SHA-256
   registrado. Achado e corrigido: um push cancelava a publicação em andamento (mesma fila); agora a publicação tem fila
   própria. Limite: o Worker grátis aceita até 100 MB por envio (o CI avisa e falha acima disso).
-- **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); Supabase →
+- **Supabase Auth (29/11, feito pelo criador):** Site URL `https://fornalha3d.trama-kaiky.workers.dev` e Redirect URL `https://fornalha3d.trama-kaiky.workers.dev/**` (conferido no print).
+- **Falta (só o criador):** ~~ligar o repositório no Cloudflare~~ (feito); ~~URL Configuration do Supabase~~ (feito); Supabase →
   Authentication → URL Configuration (Site URL e Redirect URLs); a compra de verdade com estorno; revisar termos;
   TESTE_DO_CRIADOR 9h e 9i. **Eu faço quando ele mandar:** disparar "publicar_na_loja", estornar a compra de teste.
 

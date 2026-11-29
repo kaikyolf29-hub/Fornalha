@@ -40,7 +40,7 @@ Ligado pelo **Workers** (não Pages): projeto `fornalha3d`, ramo de produção `
 **https://fornalha3d.trama-kaiky.workers.dev**. Se um dia o ramo principal mudar, troque em **Settings → Build → Production
 branch** (tela em inglês).
 
-### 2. Login do "Minha conta" no Supabase (uma vez; tela em inglês)
+### 2. Login do "Minha conta" no Supabase — FEITO (29/11)
 **supabase.com/dashboard** → projeto **fornalha-loja** → **Authentication** → **URL Configuration**:
 - **Site URL**: `https://fornalha3d.trama-kaiky.workers.dev` → **Save**.
 - **Redirect URLs** → **Add URL** → cole `https://fornalha3d.trama-kaiky.workers.dev/**` → **Save** (os dois asteriscos
@@ -48,7 +48,7 @@ branch** (tela em inglês).
 
 (O conector do Supabase não mexe nessa tela; sem isso, o link do e-mail leva para um endereço errado.)
 
-### 3. Pôr uma versão na loja (quando quiser; tela em inglês)
+### 3. Pôr uma versão na loja (quando quiser; tela em inglês) — a 0.1.0 já foi publicada em 29/11
 **github.com/kaikyolf29-hub/Fornalha** → **Actions** → **Instaladores** → **Run workflow** → escolha o ramo → marque
 **publicar_na_loja** → **Run workflow**. Depois dos testes (cerca de 1 hora), o job **"Publicar na loja"** fica ✓ e o
 site passa a oferecer o download. Se preferir, me diga "pode publicar" e eu disparo daqui.

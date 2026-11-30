@@ -1194,3 +1194,14 @@ verde no Windows e no Linux.
 na Erethea 4.8.0-beta.2), Instaladores com publicar_na_loja verde; a loja mostra "0.1.2 acesso antecipado" (commit
 cd03308) e os quatro downloads baixados daqui conferem com o SHA-256 do registro: Windows 4,9 MB, .deb e .rpm 8,0 MB
 (Supabase), AppImage 86 MB (R2).
+
+### Site atualizado com o que a Fornalha faz hoje (30/11, pedido do criador)
+Texto da página inicial (pt e en, `site/gerar/inicio.py`) conferido no código e atualizado: **49 ferramentas**
+no MCP (antes "mais de 30"); fala = dublagem em português pela Chatterbox (MIT) **pelo Ignis**, com a boca
+acompanhando, e cenas curtas com câmera e legenda; efeitos e música saem da síntese da própria Fornalha;
+"fazer por código" (`run_blender_code`) com a mesma régua do movimento; humano realista com roupa e armadura PBR;
+capturas livres (CMU, Quaternius, ACCAD, 100STYLE) e a régua que reprova braço torcido, pé escorregando e
+tremedeira; mapa pelo plano (erosão, rio, estradas com ponte, vila, masmorra); comparar com a referência; item
+novo da Erethea Engine (a IA confere a cena, roda script e cria animação no editor); requisito novo "Ignis aberto
+para a dublagem e o cérebro no PC"; pergunta nova "Quais modelos de IA ela usa?" (só os ligados no código).
+`npm test` do site verde; conferido no navegador em 1440, 768 e 390 px sem rolagem lateral.

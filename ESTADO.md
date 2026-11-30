@@ -1235,3 +1235,12 @@ tempo e o dinheiro, trocar de máquina.
    PC da rede de casa. **Decisão do criador antes de fazer:** a regra atual é falar só com 127.0.0.1. Proposta:
    só a rede de casa, desligado por padrão, o endereço digitado na janela, nada pela internet e sem telemetria.
 4. **Os outros apps do criador** (Ignis e os demais) também iriam para o Mac, cada um na sessão dele.
+
+### Captura de movimento por vídeo: estudo para a próxima atualização (30/11)
+O criador mostrou o RGB MoCap (github.com/toyxyz/toyxyz_RGBMocap, código MIT). Estudo em
+[docs/CAPTURA_POR_VIDEO.md](docs/CAPTURA_POR_VIDEO.md) e a lista do que fazer na issue #4 (etiqueta "próxima
+atualização"). Resumo: a maior parte dos modelos dele é **não comercial** (SMPL-X, SMPL-H e MANO, ExMR, GVHMR,
+FlowHMR, VGGT-Omega e outros) e não entra. O caminho comercial achado é o **GEM-X + SOMA-X** da NVIDIA (NVIDIA
+Open Model License; feito para placa NVIDIA, medir no processador do CI) e a correção de contato **Kimodo
+MotionCorrection** (Apache-2.0, processador), que melhora também as capturas que a Fornalha já tem. Nada
+implementado ainda.

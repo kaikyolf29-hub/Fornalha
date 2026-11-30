@@ -35,6 +35,10 @@ windows = { version = "0.61", features = [
     "Win32_System_SystemInformation",
 ] }
 
+[build-dependencies]
+# a correção de contato do Kimodo (C++) compilada para dentro do núcleo
+cc = "1"
+
 [dev-dependencies]
 tempfile.workspace = true
 tower.workspace = true

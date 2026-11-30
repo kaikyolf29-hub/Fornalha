@@ -48,6 +48,7 @@ pub const FERRAMENTAS_QUE_GERAM: &[&str] = &[
     "apply_motion",
     "create_garment",
     "edit_motion",
+    "fix_contact",
     "edit_skeleton",
     "dress_character",
     "retarget_animation",

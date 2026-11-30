@@ -72,9 +72,39 @@ fn fonte_importada(id: &str) -> (&'static str, &'static str, Option<&'static str
         "100style" => {
             ("100STYLE (trazido pela pessoa)", "CC BY 4.0", Some("The 100STYLE Dataset - Ian Mason (CC BY 4.0)"), "captura-100style")
         }
+        "video-gem-x" => (
+            "Captura por vídeo (GEM-X + SOMA-X, NVIDIA)",
+            "NVIDIA Open Model License (pesos); código Apache-2.0",
+            Some("Captura por vídeo com GEM-X e SOMA-X - NVIDIA (NVIDIA Open Model License)"),
+            MODELO_VIDEO_GEMX,
+        ),
+        "video-nao-comercial" => {
+            ("Captura por vídeo com modelo sem licença comercial", "Só pesquisa / não comercial", None, MODELO_VIDEO_NAO_COMERCIAL)
+        }
         _ => ("Captura própria do estúdio", "do próprio estúdio", None, crate::recibos::MODELO_AUTORAL),
     }
 }
+
+/// Modelo de captura por vídeo com licença comercial (com o aceite da NVIDIA pela janela).
+pub const MODELO_VIDEO_GEMX: &str = "gem-x";
+/// Qualquer captura por vídeo feita com modelo sem licença comercial (SMPL e companhia).
+pub const MODELO_VIDEO_NAO_COMERCIAL: &str = "captura-video-nao-comercial";
+
+/// Modelos de captura por vídeo que a pessoa pode dizer que usou → pasta do banco (`Motion/video-<chave>/`).
+/// GEM-X é o caminho comercial achado; os outros são de pesquisa (não comercial) e ficam bloqueados num
+/// projeto à venda. Um nome que a Fornalha não conhece também conta como não comercial (na dúvida, não vende).
+pub fn chave_do_modelo_de_video(modelo: &str) -> &'static str {
+    let m = modelo.trim().to_lowercase().replace([' ', '_'], "-");
+    if matches!(m.as_str(), "gem-x" | "gemx" | "gem-x-soma" | "gem-x+soma-x" | "gem-x-soma-x" | "fornalha-gem-x") {
+        "gem-x"
+    } else {
+        "nao-comercial"
+    }
+}
+
+/// Nomes de modelos não comerciais conhecidos (para a mensagem; qualquer outro também é bloqueado).
+pub const MODELOS_DE_VIDEO_NAO_COMERCIAIS: [&str; 13] =
+    ["smpl", "smpl-x", "smpl-h", "mano", "exmr", "gvhmr", "prompthmr", "mamma", "flowhmr", "vggt-omega", "wham", "tram", "4d-humans"];
 
 /// As fontes disponíveis agora (pacotes instalados e o que a pessoa trouxe para o projeto).
 pub fn fontes(f: &Fornalha, p: Option<&Projeto>) -> Vec<Fonte> {
@@ -447,17 +477,28 @@ pub struct ArgsImportar {
     pub projeto: Option<String>,
     /// Arquivos BVH, FBX ou glb (ou pastas com eles) que a pessoa baixou.
     pub arquivos: Vec<String>,
-    /// mixamo, cmu, accad, 100style ou propria.
+    /// mixamo, cmu, accad, 100style, propria ou video.
     pub fonte: String,
+    /// Com fonte video: o modelo que fez a captura (gem-x, ou o nome do outro: gvhmr, smpl-x...). Vai no recibo.
+    pub modelo: Option<String>,
 }
 
 /// import_motion: traz capturas da pessoa para o banco do projeto (`Motion/<fonte>/`).
 pub async fn importar(f: &Fornalha, a: ArgsImportar) -> Resultado<Value> {
     let p = f.projeto(a.projeto.as_deref())?;
     let fonte = match a.fonte.trim().to_lowercase().as_str() {
-        "" => return Err(Erro::argumento("Diga de onde vêm as capturas (fonte): mixamo, cmu, accad, 100style ou propria.")),
+        "" => return Err(Erro::argumento("Diga de onde vêm as capturas (fonte): mixamo, cmu, accad, 100style, propria ou video.")),
         x @ ("mixamo" | "cmu" | "accad" | "100style" | "propria") => x.to_string(),
-        outro => return Err(Erro::argumento(format!("Fonte {outro} desconhecida: use mixamo, cmu, accad, 100style ou propria."))),
+        "video" => {
+            let m = a.modelo.as_deref().map(str::trim).unwrap_or("");
+            if m.is_empty() {
+                return Err(Erro::argumento(
+                    "Captura por vídeo: diga o modelo que fez a captura (modelo): gem-x, ou o nome do outro (gvhmr, smpl-x...). Ele vai no recibo e a régua de licenças bloqueia o que não for comercial num projeto à venda.",
+                ));
+            }
+            format!("video-{}", chave_do_modelo_de_video(m))
+        }
+        outro => return Err(Erro::argumento(format!("Fonte {outro} desconhecida: use mixamo, cmu, accad, 100style, propria ou video."))),
     };
     let destino = p.raiz.join("Motion").join(&fonte);
     std::fs::create_dir_all(&destino).map_err(|e| Erro::io(&destino, e))?;
@@ -480,17 +521,37 @@ pub async fn importar(f: &Fornalha, a: ArgsImportar) -> Resultado<Value> {
         return Err(Erro::argumento("Nenhum arquivo BVH, FBX ou glb entre os que foram mandados."));
     }
     let (nome, licenca, credito, modelo) = fonte_importada(&fonte);
+    if fonte.starts_with("video-") {
+        recibo_do_video(&destino, &copiados, a.modelo.as_deref().unwrap_or(""), modelo)?;
+    }
     let mut aviso = None;
     if let Some(m) = f.catalogo.modelo(modelo) {
         let ctx = f.contexto(Some(&p)).await;
-        if let Situacao::PrecisaAceite { texto, .. } = crate::licencas::situacao_no_catalogo(&f.catalogo, m, &ctx) {
-            aviso = Some(format!("Para usar estas capturas num projeto comercial, a pessoa precisa aceitar pela janela: {texto}"));
+        match crate::licencas::situacao_no_catalogo(&f.catalogo, m, &ctx) {
+            Situacao::PrecisaAceite { texto, .. } => {
+                aviso = Some(format!("Para usar estas capturas num projeto comercial, a pessoa precisa aceitar pela janela: {texto}"))
+            }
+            Situacao::Bloqueado { motivo } => {
+                aviso = Some(format!("Ficam no banco para estudo, mas o apply_motion recusa neste projeto (à venda): {motivo}"))
+            }
+            _ => {}
         }
     }
     Ok(
         json!({"fonte": format!("projeto/{fonte}"), "nome": nome, "licenca": licenca, "credito": credito, "copiados": copiados, "aviso": aviso,
               "dica": "Os clipes aparecem no list_motions (fonte projeto/<fonte>)."}),
     )
+}
+
+/// Recibo da captura por vídeo: qual modelo a pessoa disse que fez cada arquivo (`Motion/video-*/recibo_do_video.json`).
+pub fn recibo_do_video(pasta: &Path, arquivos: &[String], dito: &str, modelo: &str) -> Resultado<()> {
+    let arq = pasta.join("recibo_do_video.json");
+    let mut lista: Vec<Value> = std::fs::read(&arq).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for a in arquivos {
+        lista.retain(|x| x["arquivo"] != json!(a));
+        lista.push(json!({"arquivo": a, "modelo_dito": dito, "modelo": modelo, "quando": crate::util::agora_iso()}));
+    }
+    std::fs::write(&arq, serde_json::to_vec_pretty(&lista).unwrap_or_default()).map_err(|e| Erro::io(&arq, e))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -623,6 +684,11 @@ pub struct ArgsEditarMovimento {
     /// Grava como outra animação (a original fica).
     pub salvar_como: Option<String>,
     pub corrigir: bool,
+    /// Depois do ajuste, trava pé e mão no chão com o Kimodo (fix_contact) nesta animação.
+    pub contato: Option<bool>,
+    /// Intervalos e chão para a correção de contato (os mesmos do fix_contact).
+    pub contatos: Vec<crate::contato::Intervalo>,
+    pub chao: Option<Value>,
 }
 
 /// edit_motion: ajustes do estúdio (ou da IA) numa animação, conferidos de novo e gravados.
@@ -666,8 +732,30 @@ pub async fn editar_movimento(f: &Fornalha, a: ArgsEditarMovimento, quem: &str) 
     .await?;
     recibo(f, &p, &arquivo, "forja-3d", None, None, json!({"bancada": "estudio", "animacao": r["animacao"], "edicoes": a.edicoes}), quem)
         .await?;
+    let mut r = r;
+    let mut contato = Value::Null;
+    if a.contato == Some(true) {
+        let nome = r["animacao"].as_str().unwrap_or(&a.animacao).to_string();
+        let pedido = crate::contato::ArgsContato {
+            projeto: a.projeto.clone(),
+            arquivo: a.arquivo.clone(),
+            animacoes: Some(vec![nome]),
+            contatos: a.contatos.clone(),
+            chao: a.chao.clone(),
+            original: Some(false),
+            corrigir: Some(a.corrigir),
+            imagens: Some("nenhuma".into()),
+        };
+        let c = crate::contato::ferramenta(f, pedido, quem).await?;
+        if let Some(cl) = c["animacoes"].as_array().and_then(|v| v.first()) {
+            r["aprovado"] = cl["aprovado"].clone();
+            r["conferencia"] = json!({"problemas": cl["problemas"], "medidas": cl["medidas"]});
+        }
+        contato = c["contato"].clone();
+    }
     f.avisar_ponte(vec![rel(&p.raiz, &arquivo)]);
     Ok(json!({
+        "contato": contato,
         "animacao": r["animacao"],
         "edicoes": r["edicoes"],
         "aprovado_pela_regua": r["aprovado"],
@@ -831,5 +919,21 @@ mod testes {
             assert!(cat.modelo(modelo).is_some(), "{modelo} falta no manifest");
         }
         assert_eq!(fonte_importada("propria").3, crate::recibos::MODELO_AUTORAL);
+        for id in ["video-gem-x", "video-nao-comercial"] {
+            let (_, _, _, modelo) = fonte_importada(id);
+            assert!(cat.modelo(modelo).is_some(), "{modelo} falta no manifest");
+        }
+        assert_eq!(cat.modelo(MODELO_VIDEO_NAO_COMERCIAL).unwrap().uso_comercial, crate::licencas::UsoComercial::Nao);
+        assert!(cat.modelo(crate::contato::MODELO).is_some(), "o Kimodo está no manifest");
+    }
+
+    #[test]
+    fn modelo_de_video_desconhecido_conta_como_nao_comercial() {
+        assert_eq!(chave_do_modelo_de_video("GEM-X"), "gem-x");
+        assert_eq!(chave_do_modelo_de_video("gem_x + soma-x".replace(' ', "").as_str()), "gem-x");
+        for m in MODELOS_DE_VIDEO_NAO_COMERCIAIS {
+            assert_eq!(chave_do_modelo_de_video(m), "nao-comercial", "{m}");
+        }
+        assert_eq!(chave_do_modelo_de_video("um modelo novo qualquer"), "nao-comercial");
     }
 }

@@ -1,6 +1,6 @@
 {
   "formato": 1,
-  "atualizado_em": "2026-11-20",
+  "atualizado_em": "2026-11-30",
   "nota": "Tabela do Plano 1 (níveis e modelos). A Fase 1 mede tudo em placa real antes de fechar a tabela. Licenças conferidas nas páginas dos modelos em 20/11/2026; 'nota' diz o que ainda vale reler antes de vender.",
   "funcoes": [
     {
@@ -858,6 +858,44 @@
       "nota": "Pode ir em produto vendido; não pode revender os dados em si. Arquivos trazidos pela pessoa (import_motion)."
     },
     {
+      "id": "kimodo-motion-correction",
+      "nome": "Correção de contato (Kimodo MotionCorrection, NVIDIA)",
+      "funcao": "animacao",
+      "onde": "fornalha",
+      "licenca": "Apache 2.0 (código C++) + MPL 2.0 (Eigen)",
+      "url_licenca": "https://github.com/nv-tlabs/kimodo",
+      "uso_comercial": "sim",
+      "obrigacoes": [
+        "Crédito: Kimodo MotionCorrection - NVIDIA (Apache-2.0)"
+      ],
+      "nota": "Só a pasta MotionCorrection do Kimodo (C++ com Eigen, sem rede neural e sem pesos), compilada dentro do núcleo: trava pé e mão no chão por intervalo com IK de dois ossos e um corretor de trajetória. Roda no processador. O resto do Kimodo (o gerador de movimento e os pesos) não entra. Aviso Apache 2.0 e MPL 2.0 do Eigen em AVISOS.md."
+    },
+    {
+      "id": "gem-x",
+      "nome": "Captura por vídeo (GEM-X + SOMA-X, NVIDIA)",
+      "funcao": "animacao",
+      "onde": "worker",
+      "licenca": "NVIDIA Open Model License (pesos) + Apache 2.0 (código e SOMA-X) + DINOv3 License (codificador)",
+      "url_licenca": "https://huggingface.co/nvidia/GEM-X",
+      "uso_comercial": "condicional",
+      "aceite": "nvidia-gem-x",
+      "obrigacoes": [
+        "Crédito: GEM-X e SOMA-X - NVIDIA (NVIDIA Open Model License)",
+        "Built with DINOv3"
+      ],
+      "nota": "Vídeo de uma pessoa vira movimento no esqueleto SOMA (77 juntas), reaproveitado no fornalha-forja-1. Os pesos (nvidia/GEM-X no Hugging Face) estão na NVIDIA Open Model License, que permite uso comercial e venda do que for feito; quem distribui leva a cópia da licença e o aviso \"Licensed by NVIDIA Corporation under the NVIDIA Open Model License\". O codificador de imagem vem do DINOv3 (licença da Meta: uso comercial permitido, sem uso militar nem por quem está sob sanções; crédito \"Built with DINOv3\"). O detector de pessoa padrão do GEM-X (YOLOX treinado no HumanArt, não comercial) NÃO é usado: a Fornalha acha a pessoa por subtração de fundo (câmera parada). Aceite só pela janela. Recomendado placa NVIDIA; no processador é lento."
+    },
+    {
+      "id": "captura-video-nao-comercial",
+      "nome": "Captura por vídeo com modelo não comercial (SMPL, GVHMR...)",
+      "funcao": "animacao",
+      "onde": "worker",
+      "licenca": "Não comercial (SMPL, SMPL-X, SMPL-H, MANO e derivados)",
+      "url_licenca": "https://smpl.is.tue.mpg.de/modellicense.html",
+      "uso_comercial": "nao",
+      "nota": "Movimento trazido de fora que saiu de modelo sem licença comercial: SMPL, SMPL-X, SMPL-H, MANO, ExMR, GVHMR, FlowHMR, VGGT-Omega, WHAM, TRAM, 4D-Humans, HMR 2.0 e parecidos. Entra no banco só em projeto não comercial; em projeto comercial a régua de licenças bloqueia. Também é o que vale para um modelo de vídeo que a Fornalha não conhece."
+    },
+    {
       "id": "materiais-ambientcg",
       "nome": "Materiais PBR e céus HDRI (ambientCG)",
       "funcao": "imagem",
@@ -895,6 +933,12 @@
       "texto": "O 3D pela IA (TRELLIS.2, MIT) usa o codificador de imagem DINOv3 da Meta. A licença permite usar, copiar, distribuir e vender o que for feito, inclusive em jogo comercial; proíbe uso militar, de armas reais e espionagem, e o uso por quem está sob sanções comerciais (EUA, ONU, UE, Reino Unido). Leia em ai.meta.com/resources/models-and-libraries/dinov3-license antes de aceitar. Sem aceite, o personagem sai pelo humano da Fornalha (Blender).",
       "libera": "O 3D pela IA (TRELLIS.2): a imagem de conceito vira malha com textura, no processador ou na placa.",
       "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
+    },
+    "nvidia-gem-x": {
+      "nome": "NVIDIA Open Model License (GEM-X) — captura por vídeo",
+      "texto": "A captura por vídeo usa os pesos do GEM-X e o corpo SOMA-X da NVIDIA. A NVIDIA Open Model License permite usar, modificar e vender o que for feito, inclusive em jogo comercial; quem distribui leva uma cópia da licença e o aviso \"Licensed by NVIDIA Corporation under the NVIDIA Open Model License\", e a licença acaba se você processar a NVIDIA por patente ou direito autoral sobre o modelo ou se tirar as travas de segurança dele. O GEM-X usa o codificador DINOv3 da Meta: uso comercial permitido, proibido uso militar, de armas reais e espionagem, e por quem está sob sanções comerciais; o jogo mostra \"Built with DINOv3\" nos créditos. Leia as duas licenças antes de aceitar. Sem aceite, use o banco de capturas (CC0, CC BY) e a correção de contato.",
+      "libera": "Capturar movimento de um vídeo seu com o GEM-X e passar para o boneco do jogo.",
+      "url": "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/"
     }
   }
 }

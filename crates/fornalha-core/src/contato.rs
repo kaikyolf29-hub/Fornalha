@@ -461,6 +461,58 @@ pub async fn corrigir_arquivo(blender: &Achado, pasta_dados: &Path, entrada: &Pa
     Ok(r)
 }
 
+/// fix_contact: trava pé e mão no chão de um personagem (as animações que ele já tem), confere e regrava.
+pub async fn ferramenta(f: &crate::servico::Fornalha, a: ArgsContato, quem: &str) -> Resultado<Value> {
+    let p = f.projeto(a.projeto.as_deref())?;
+    let arquivo = f.resolver_no_projeto(&p, &a.arquivo);
+    if !arquivo.is_file() {
+        return Err(Erro::argumento(format!("Não achei o personagem {}.", arquivo.display())));
+    }
+    validar(&a)?;
+    let blender = f.programa(crate::externas::Programa::Blender).await?;
+    let r = corrigir_arquivo(&blender, &f.paths.data_dir, &arquivo, &arquivo, &a).await?;
+    crate::geracao::recibo(
+        f,
+        &p,
+        &arquivo,
+        MODELO,
+        None,
+        None,
+        json!({"bancada": "movimento", "correcao": "contato", "animacoes": r["contato"].as_array().map(|v| v.iter().map(|x| x["animacao"].clone()).collect::<Vec<_>>()),
+               "contatos": a.contatos, "chao": a.chao}),
+        quem,
+    )
+    .await?;
+    f.avisar_ponte(vec![crate::geracao::rel(&p.raiz, &arquivo)]);
+    Ok(resultado(&r))
+}
+
+/// O id do Kimodo MotionCorrection no catálogo de modelos (recibo).
+pub const MODELO: &str = "kimodo-motion-correction";
+
+/// A resposta da ferramenta (o que a IA e a janela precisam), a partir do resultado do Blender.
+pub fn resultado(r: &Value) -> Value {
+    let clipes: Vec<Value> = r["clipes"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .map(|c| json!({"nome": c["nome"], "aprovado": c["aprovado"], "problemas": c["problemas"], "medidas": c["medidas"]}))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "aprovado": r["aprovado"],
+        "reprovados": r["reprovados"],
+        "contato": r["contato"],
+        "animacoes": clipes,
+        "correcoes": r["correcoes"],
+        "arquivos": r["arquivos"],
+        "regras_do_corpo": r["regras_do_corpo"],
+        "creditos_obrigatorios": ["Kimodo MotionCorrection - NVIDIA (Apache-2.0)"],
+        "dica": "Cada intervalo vem como [início, fim, altura do chão ou null, achado|pedido], em quadros a 30 por segundo. Para mudar: mande contatos (membro pe_e, pe_d, mao_e, mao_d; inicio, fim; altura; no_chao para a mão) e/ou chao (plano com altura, ou niveis por quadro). A correção sempre parte da captura original guardada, então dá para tentar de novo sem somar. Veja com show_motion antes de dar por pronto.",
+    })
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;

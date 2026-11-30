@@ -400,7 +400,7 @@ const SO_LEITURA_DA_JANELA: [&str; 9] = [
 ];
 
 /// Ferramentas que mudam o que a cena precisa ter (entram em `ai/contrato_da_engine.json`).
-const MUDAM_A_CENA: [&str; 13] = [
+const MUDAM_A_CENA: [&str; 14] = [
     "create_character",
     "generate_3d",
     "generate_map",
@@ -409,6 +409,7 @@ const MUDAM_A_CENA: [&str; 13] = [
     "apply_motion",
     "import_motion",
     "edit_motion",
+    "fix_contact",
     "retarget_animation",
     "generate_animation",
     "dress_character",

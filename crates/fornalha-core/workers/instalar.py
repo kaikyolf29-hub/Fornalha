@@ -44,7 +44,7 @@ WORKERS = {
         "indice_torch_cuda": "https://download.pytorch.org/whl/cu128",
         "processador_ok": True,
         "editavel": True,
-        "pip": ["huggingface_hub", "imageio-ffmpeg", "pyyaml"],
+        "pip": ["huggingface_hub>=1.3,<2", "imageio-ffmpeg", "pyyaml"],  # o transformers do GEM-X pede <2
         "arquivos_hf": [
             ("nvidia/GEM-X", None, "weights", ["body_s240000.ckpt", "vitpose.pth", "motion_native77_e774_s292175.ckpt",
                                               "motion_stats_raw.npz", "body_video_native77.yaml"]),

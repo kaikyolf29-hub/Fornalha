@@ -12,6 +12,7 @@ on:
   push:
     paths:
       - "crates/fornalha-core/workers/gemx_fornalha.py"
+      - "crates/fornalha-core/workers/instalar.py"
       - "crates/fornalha-core/src/captura.rs"
       - "crates/fornalha-core/tests/captura_video_real.rs"
       - ".github/workflows/captura-video.yml"

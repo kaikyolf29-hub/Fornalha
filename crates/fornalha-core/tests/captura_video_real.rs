@@ -91,6 +91,76 @@ fn bvh_andar_no_lugar(quadros: usize) -> String {
     h
 }
 
+/// Script do Blender que renderiza o vídeo de referência (10 s, 30 qps) do personagem andando.
+const CODIGO_DO_VIDEO: &str = r#"
+import os
+cena = bpy.context.scene
+arm = ARMADURA
+acao = bpy.data.actions["andar_referencia"]
+ad = arm.animation_data or arm.animation_data_create()
+ad.action = acao
+if hasattr(ad, "action_slot") and ad.action_slot is None and getattr(acao, "slots", None):
+    ad.action_slot = acao.slots[0]
+cena.frame_start, cena.frame_end = 1, 300
+cena.render.fps = 30
+cena.render.engine = "BLENDER_WORKBENCH"
+sh = cena.display.shading
+sh.light = "STUDIO"
+sh.color_type = "MATERIAL"
+sh.show_shadows = True
+sh.show_cavity = True
+cena.render.resolution_x, cena.render.resolution_y, cena.render.resolution_percentage = 480, 640, 100
+mundo = cena.world or bpy.data.worlds.new("mundo")
+cena.world = mundo
+mundo.color = (0.42, 0.44, 0.47)
+chao = bpy.data.meshes.new("chao_video")
+chao.from_pydata([(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)], [], [(0, 1, 2, 3)])
+mat = bpy.data.materials.new("chao_video")
+mat.diffuse_color = (0.30, 0.27, 0.23, 1.0)
+chao.materials.append(mat)
+o = bpy.data.objects.new("chao_video", chao)
+cena.collection.objects.link(o)
+cam = bpy.data.objects.new("camera_video", bpy.data.cameras.new("camera_video"))
+cena.collection.objects.link(cam)
+cam.location = Vector((1.6, -3.9, 1.15))
+cam.rotation_euler = (Vector((0.0, 0.0, 0.85)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.data.lens = 50
+cena.camera = cam
+s = cena.render.image_settings
+try:
+    s.media_type = "VIDEO"
+except Exception:
+    pass
+s.file_format = "FFMPEG"
+cena.render.ffmpeg.format = "MPEG4"
+cena.render.ffmpeg.codec = "H264"
+cena.render.ffmpeg.constant_rate_factor = "HIGH"
+os.makedirs(os.path.join(PROJETO, "Referencias"), exist_ok=True)
+cena.render.filepath = os.path.join(PROJETO, "Referencias", "andar_referencia.mp4")
+bpy.ops.render.render(animation=True)
+try:
+    s.media_type = "IMAGE"
+except Exception:
+    pass
+s.file_format = "PNG"
+# a foto do lugar vazio (o personagem anda no lugar: o corpo quase não sai da mediana dos quadros)
+escondidos = [x for x in cena.objects if x not in (o, cam) and x.type not in ("LIGHT", "CAMERA") and not x.hide_render]
+for x in escondidos:
+    x.hide_render = True
+cena.frame_set(1)
+cena.render.filepath = os.path.join(PROJETO, "Referencias", "fundo.png")
+bpy.ops.render.render(write_still=True)
+for x in escondidos:
+    x.hide_render = False
+bpy.data.objects.remove(o, do_unlink=True)
+bpy.data.objects.remove(cam, do_unlink=True)
+try:
+    s.media_type = "IMAGE"
+except Exception:
+    pass
+s.file_format = "PNG"
+"#;
+
 async fn chamar(f: &Fornalha, nome: &str, args: Value) -> Value {
     match f.chamar(nome, args, "claude-code").await {
         Ok(v) => v,
@@ -124,23 +194,35 @@ async fn gemx_captura_um_video_de_10_s_no_processador() {
     chamar(&f, "create_character", json!({"nome": "Aren", "conceito": false})).await;
     std::fs::create_dir_all(raiz.join("Referencias")).unwrap();
     std::fs::write(raiz.join("Referencias/andar_no_lugar.bvh"), bvh_andar_no_lugar(300)).unwrap();
-    let r = chamar(
+    chamar(
         &f,
         "apply_motion",
-        json!({"arquivo": "Characters/aren/aren.glb", "video": true, "corrigir": false,
+        json!({"arquivo": "Characters/aren/aren.glb", "corrigir": false,
                "clipes": [{"id": "Referencias/andar_no_lugar.bvh", "como": "andar_referencia", "laco": false, "no_lugar": true}]}),
     )
     .await;
-    let video = PathBuf::from(r["arquivos"]["video"].as_str().expect("o Blender renderizou o vídeo"));
+    // o vídeo só do andar (o vídeo do apply_motion passa todas as animações do personagem e estoura o tempo no
+    // processador): Workbench com as cores dos materiais, chão e fundo parados, câmera de frente em 3/4
+    let r = chamar(
+        &f,
+        "run_blender_code",
+        json!({"entrada": "Characters/aren/aren.glb", "saida": "ai/codigo/video_referencia.glb", "segundos": 1800, "codigo": CODIGO_DO_VIDEO}),
+    )
+    .await;
+    eprintln!("run_blender_code: {}", r["segundos_blender"]);
+    let video = raiz.join("Referencias/andar_referencia.mp4");
+    assert!(video.is_file(), "o Blender renderizou o vídeo: {r}");
     let s_video = t.elapsed().as_secs_f64();
     eprintln!("vídeo de referência ({s_video:.0} s): {}", video.display());
     let _ = std::fs::copy(&video, saida.join("andar_referencia.mp4"));
+    let _ = std::fs::copy(raiz.join("Referencias/fundo.png"), saida.join("fundo.png"));
 
     let t = Instant::now();
     let c = f
         .chamar(
             "capture_motion",
-            json!({"video": video, "nome": "andar_capturado", "personagem": "Characters/aren/aren.glb", "como": "andar_do_video", "dispositivo": "cpu"}),
+            json!({"video": video, "nome": "andar_capturado", "personagem": "Characters/aren/aren.glb", "como": "andar_do_video", "dispositivo": "cpu",
+                   "fundo": "Referencias/fundo.png"}),
             "claude-code",
         )
         .await;

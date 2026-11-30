@@ -278,7 +278,7 @@ def ler(arm, acao, esq, conf, t, pasta):
     # a animação de agora é a que a Fornalha gravou da última vez? então a original guardada vale
     nossa = (
         original is not None and corrigido is not None and original.get("juntas") == nomes and corrigido.get("juntas") == nomes
-        and original.get("quadros") == qs and _iguais(globais, corrigido["globais"])
+        and original.get("quadros") == qs and _iguais(globais, corrigido.get("gravado") or corrigido["globais"])
     )
     if nossa and t.get("usar_original", True):
         escrever(arm, acao, esq, rest_rot, qs, original["globais"], corrigido.get("mudaram") or nomes)
@@ -346,7 +346,8 @@ def ler(arm, acao, esq, conf, t, pasta):
     arq = os.path.join(pasta, nome_arq + ".pedido.json")
     with open(arq, "w", encoding="utf-8") as f:
         json.dump(pedido, f)
-    return {"nome": acao.name, "pedido": arq, "quadros": [qs[0], qs[-1]], "intervalos": intervalos, "deriva": deriva, "da_original": da_original}
+    return {"nome": acao.name, "pedido": arq, "corrigido": arq_corrigido, "quadros": [qs[0], qs[-1]], "intervalos": intervalos, "deriva": deriva,
+            "da_original": da_original}
 
 
 def gravar(arm, acao, esq, arq_corrigido):
@@ -359,4 +360,11 @@ def gravar(arm, acao, esq, arq_corrigido):
     qs = fc_corrigir._quadros(acao)
     if len(qs) != len(c["globais"]):
         raise ValueError(f"a correção de {acao.name} tem {len(c['globais'])} quadros; a animação tem {len(qs)}")
-    return escrever(arm, acao, esq, rest_rot, qs, c["globais"], c.get("mudaram") or [])
+    out = escrever(arm, acao, esq, rest_rot, qs, c["globais"], c.get("mudaram") or [])
+    # o que ficou gravado de verdade (os ossos que o Kimodo não mexeu ficam como estavam): é com isto que a
+    # próxima leitura reconhece a animação da Fornalha e parte da original guardada
+    _, gravado = ler_quadros(arm, acao, esq, rest_rot)
+    c["gravado"] = gravado
+    with open(arq_corrigido, "w", encoding="utf-8") as f:
+        json.dump(c, f)
+    return out

@@ -214,7 +214,7 @@ def _desvios(S, rt, quadros_fonte, no_lugar, laco):
     """Quanto tirar do quadril no chão em cada quadro: o começo da captura vai para o centro (a pessoa
     estava em algum canto da sala de captura); "no lugar" também tira a reta do deslocamento (o balanço
     do quadril fica)."""
-    quadril = rt.inverso.get("pelvis")
+    quadril = rt.inverso.get(rt.n("pelvis") or "")
     if not quadril:
         return None
     cena = bpy.context.scene
@@ -242,37 +242,37 @@ def _desvios(S, rt, quadros_fonte, no_lugar, laco):
 def quadro_de_referencia(S, alvo, rt, acao, passo=3):
     """O quadro da captura mais parecido com a pose de descanso do alvo (direção dos membros e da
     coluna): vira a referência do retarget no lugar do descanso do arquivo."""
-    nomes = [t for t in ("spine_01", "spine_02", "spine_03", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r",
-                         "thigh_l", "thigh_r", "calf_l", "calf_r", "clavicle_l", "clavicle_r") if t in rt.inverso]
+    nomes = [rt.n(t) for t in ("spine_01", "spine_02", "spine_03", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r",
+                               "thigh_l", "thigh_r", "calf_l", "calf_r", "clavicle_l", "clavicle_r") if rt.n(t) in rt.inverso]
     if len(nomes) < 6:
         return None
     mt = alvo.matrix_world
     dir_t = {}
     for t in nomes:
-        c = fc_retarget.PRIMARIO.get(t)
+        c = rt.n(fc_retarget.PRIMARIO.get(rt.do_jogo.get(t, t)))
         b = alvo.data.bones[t]
-        d = (mt @ alvo.data.bones[c].head_local - mt @ b.head_local) if c in alvo.data.bones else (mt @ b.tail_local - mt @ b.head_local)
+        d = (mt @ alvo.data.bones[c].head_local - mt @ b.head_local) if c and c in alvo.data.bones else (mt @ b.tail_local - mt @ b.head_local)
         dir_t[t] = d.normalized()
     _usar(S, acao)
     ini, fim = (int(round(x)) for x in acao.frame_range)
     cena = bpy.context.scene
     mw = S.matrix_world
     melhor = (1e9, ini)
-    esq_t = mt @ alvo.data.bones["thigh_l"].head_local - mt @ alvo.data.bones["thigh_r"].head_local if "thigh_l" in rt.inverso else None
+    esq_t = mt @ alvo.data.bones[rt.n("thigh_l")].head_local - mt @ alvo.data.bones[rt.n("thigh_r")].head_local if rt.n("thigh_l") in rt.inverso else None
     for q in range(ini, fim + 1, passo):
         cena.frame_set(q)
         # compara de frente: tira o giro do corpo em volta do eixo vertical
         giro = Matrix.Identity(3)
-        if esq_t is not None and "thigh_r" in rt.inverso:
-            esq = mw @ S.pose.bones[rt.inverso["thigh_l"]].head - mw @ S.pose.bones[rt.inverso["thigh_r"]].head
+        if esq_t is not None and rt.n("thigh_r") in rt.inverso:
+            esq = mw @ S.pose.bones[rt.inverso[rt.n("thigh_l")]].head - mw @ S.pose.bones[rt.inverso[rt.n("thigh_r")]].head
             a = math.atan2(esq.x * esq_t.y - esq.y * esq_t.x, esq.x * esq_t.x + esq.y * esq_t.y)
             giro = Matrix.Rotation(a, 3, "Z")
         custo = 0.0
         for t in nomes:
             s_ = rt.inverso[t]
-            c = fc_retarget.PRIMARIO.get(t)
+            c = rt.n(fc_retarget.PRIMARIO.get(rt.do_jogo.get(t, t)))
             pb = S.pose.bones[s_]
-            if c in rt.inverso:
+            if c and c in rt.inverso:
                 d = mw @ S.pose.bones[rt.inverso[c]].head - mw @ pb.head
             else:
                 d = mw @ pb.tail - mw @ pb.head
@@ -330,33 +330,33 @@ def calibracao(caminho, alvo):
 def virar_para_frente(S, alvo, rt, acao, quadro, ate=None):
     """Gira a captura (em volta do eixo vertical) para o corpo começar olhando para a frente do alvo.
     Com `ate` (ciclo de andar), a frente é a direção em que o quadril anda (a passada fica reta)."""
-    if not all(x in rt.inverso for x in ("thigh_l", "thigh_r")):
+    if not all(rt.n(x) in rt.inverso for x in ("thigh_l", "thigh_r")):
         return 0.0
     _usar(S, acao)
     cena = bpy.context.scene
     mw = S.matrix_world
     mt = alvo.matrix_world
-    esq_t = mt @ alvo.data.bones["thigh_l"].head_local - mt @ alvo.data.bones["thigh_r"].head_local
+    esq_t = mt @ alvo.data.bones[rt.n("thigh_l")].head_local - mt @ alvo.data.bones[rt.n("thigh_r")].head_local
     cima = Vector((0, 0, 1))
     ft = esq_t.cross(cima)
     fs = None
-    if ate is not None and "pelvis" in rt.inverso:
+    if ate is not None and rt.n("pelvis") in rt.inverso:
         cena.frame_set(int(quadro))
-        p0 = mw @ S.pose.bones[rt.inverso["pelvis"]].head
+        p0 = mw @ S.pose.bones[rt.inverso[rt.n("pelvis")]].head
         cena.frame_set(int(ate))
-        p1 = mw @ S.pose.bones[rt.inverso["pelvis"]].head
+        p1 = mw @ S.pose.bones[rt.inverso[rt.n("pelvis")]].head
         anda = p1 - p0
         anda.z = 0
         cena.frame_set(int(quadro))
-        esq = mw @ S.pose.bones[rt.inverso["thigh_l"]].head - mw @ S.pose.bones[rt.inverso["thigh_r"]].head
+        esq = mw @ S.pose.bones[rt.inverso[rt.n("thigh_l")]].head - mw @ S.pose.bones[rt.inverso[rt.n("thigh_r")]].head
         olha = esq.cross(cima)
-        altura = max((mw @ S.pose.bones[rt.inverso["pelvis"]].head).z, 1e-3)
+        altura = max((mw @ S.pose.bones[rt.inverso[rt.n("pelvis")]].head).z, 1e-3)
         # anda de verdade e mais ou menos para onde olha (não é andar de lado nem de costas)
         if anda.length > 0.2 * altura and olha.length > 1e-6 and anda.normalized().dot(olha.normalized()) > 0.5:
             fs = anda
     if fs is None:
         cena.frame_set(int(quadro))
-        esq = mw @ S.pose.bones[rt.inverso["thigh_l"]].head - mw @ S.pose.bones[rt.inverso["thigh_r"]].head
+        esq = mw @ S.pose.bones[rt.inverso[rt.n("thigh_l")]].head - mw @ S.pose.bones[rt.inverso[rt.n("thigh_r")]].head
         fs = esq.cross(cima)
     fs.z = ft.z = 0
     if fs.length < 1e-6 or ft.length < 1e-6:
@@ -485,7 +485,7 @@ def gravar(rt, acao_fonte, nome, laco, quadros_fonte, no_lugar):
             loc, rot, _ = base.decompose()
             pb.rotation_quaternion = rot
             pb.keyframe_insert("rotation_quaternion", frame=k, group=pb.name)
-            if pb.name == "pelvis":
+            if pb.name == rt.n("pelvis"):
                 pb.location = loc
                 pb.keyframe_insert("location", frame=k, group=pb.name)
     rt.desvio = None

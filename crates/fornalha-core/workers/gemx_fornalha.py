@@ -454,6 +454,12 @@ def capturar(t):
             caixas = caixas_por_fundo(quadros, f)
         achadas["com_pessoa"] = sum(1 for c in caixas if c is not None)
         achadas["quadros"] = len(caixas)
+        alturas = sorted(c[3] - c[1] for c in caixas if c is not None)
+        if not caixa_fixa and fundo is None and alturas and alturas[len(alturas) // 2] < 0.6 * alturas[-1]:
+            # pessoa quase parada no lugar: o corpo entra na mediana dos quadros e só os braços e as pernas
+            # aparecem na diferença (caixas pequenas demais)
+            achadas["aviso"] = ("a pessoa quase não sai do lugar e a caixa achada pega só parte do corpo: mande a foto do "
+                                "lugar vazio em fundo (ou a caixa) para uma captura melhor")
         if achadas["com_pessoa"] < max(2, 0.3 * len(caixas)):
             raise RuntimeError("não achei a pessoa no vídeo: a câmera precisa ficar parada e a pessoa se mexer "
                                "(ou mande a foto do lugar vazio em fundo, ou a caixa onde a pessoa está)")
@@ -507,7 +513,8 @@ def capturar(t):
         "arquivos": {"bvh": saida, "contatos": arq_contatos},
         "estatisticas": {"quadros": int(n_t), "fps": FPS, "segundos_de_video": round(n_t / FPS, 2),
                          "quadros_com_pessoa": achadas.get("com_pessoa"), "dispositivo": dispositivo,
-                         "segundos_por_quadro": round((time.time() - t0) / max(1, n_t), 2)},
+                         "segundos_por_quadro": round((time.time() - t0) / max(1, n_t), 2),
+                         "aviso": achadas.get("aviso")},
         "etapas": etapas,
         "juntas": nomes_b,
         "contatos": contatos["intervalos"],

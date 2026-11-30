@@ -90,6 +90,24 @@ def _mapa_soma(nomes):
     return mapa
 
 
+# esqueleto da Forja (fornalha-forja-1, personagem estilizado feito por código): nomes do jogo → nomes dela.
+# Ela tem uma coluna de dois ossos (Spine e Chest): o spine_02 da captura fica sem par e o giro dele passa
+# para o Chest pelo pai.
+_FORJA = {"pelvis": "Hips", "spine_01": "Spine", "spine_03": "Chest", "neck_01": "Neck", "head": "Head"}
+for _L, _l in (("Left", "_l"), ("Right", "_r")):
+    _FORJA.update({"clavicle" + _l: f"{_L}Shoulder", "upperarm" + _l: f"{_L}UpperArm", "lowerarm" + _l: f"{_L}LowerArm",
+                   "hand" + _l: f"{_L}Hand", "thigh" + _l: f"{_L}UpperLeg", "calf" + _l: f"{_L}LowerLeg", "foot" + _l: f"{_L}Foot",
+                   "ball" + _l: f"{_L}Toes"})
+
+
+def nomes_do_alvo(alvo):
+    """Nome do jogo → nome do osso no alvo: o próprio (esqueleto de jogo) ou o da Forja."""
+    ossos = alvo.data.bones
+    if "pelvis" not in ossos and "Hips" in ossos and "LeftUpperLeg" in ossos:
+        return {j: f for j, f in _FORJA.items() if f in ossos}
+    return {b.name: b.name for b in ossos}
+
+
 def mapa_do_esqueleto(nomes):
     """Mapa nome-da-fonte → nome do esqueleto de jogo, pelo conjunto de ossos (algumas convenções usam
     o mesmo nome para ossos diferentes, como "Spine")."""
@@ -189,9 +207,11 @@ class Retarget:
         self.S = fonte
         self.T = alvo
         self.pares = {}
+        self.no_alvo = nomes_do_alvo(alvo)
+        self.do_jogo = {v: k for k, v in self.no_alvo.items()}
         mapa = mapa_do_esqueleto([b.name for b in fonte.data.bones])
         for b in fonte.data.bones:
-            p = mapa.get(b.name)
+            p = self.no_alvo.get(mapa.get(b.name))
             if p and p in alvo.data.bones and p not in self.pares.values():
                 self.pares[b.name] = p
         self.inverso = {v: k for k, v in self.pares.items()}
@@ -210,8 +230,10 @@ class Retarget:
         cab_t = {b.name: mw_t @ b.head_local for b in alvo.data.bones}
         cau_t = {b.name: mw_t @ b.tail_local for b in alvo.data.bones}
 
+        n = self.n
+
         def direcoes(t):
-            c = PRIMARIO.get(t)
+            c = n(PRIMARIO.get(self.do_jogo.get(t, t)))
             s = self.inverso[t]
             if c and c in cab_t and c in self.inverso:
                 ds, dt = cab_s[self.inverso[c]] - cab_s[s], cab_t[c] - cab_t[t]
@@ -228,10 +250,11 @@ class Retarget:
             pai = G.get(b.parent.name) if b.parent else Matrix.Identity(3)
             t = self.pares.get(b.name)
             g = pai
-            if t == "pelvis" and all(x in self.inverso for x in ("thigh_l", "thigh_r", "spine_01")):
-                Fs = _quadro_do_quadril(cab_s[b.name], cab_s[self.inverso["thigh_l"]], cab_s[self.inverso["thigh_r"]],
-                                        cab_s[self.inverso["spine_01"]] - cab_s[b.name])
-                Ft = _quadro_do_quadril(cab_t["pelvis"], cab_t["thigh_l"], cab_t["thigh_r"], cab_t["spine_01"] - cab_t["pelvis"])
+            if t and t == n("pelvis") and all(n(x) in self.inverso for x in ("thigh_l", "thigh_r", "spine_01")):
+                pe, ce, cd, co = n("pelvis"), n("thigh_l"), n("thigh_r"), n("spine_01")
+                Fs = _quadro_do_quadril(cab_s[b.name], cab_s[self.inverso[ce]], cab_s[self.inverso[cd]],
+                                        cab_s[self.inverso[co]] - cab_s[b.name])
+                Ft = _quadro_do_quadril(cab_t[pe], cab_t[ce], cab_t[cd], cab_t[co] - cab_t[pe])
                 g = Ft @ Fs.transposed()
             elif t:
                 d = direcoes(t)
@@ -247,8 +270,8 @@ class Retarget:
             # a fonte "na pose do alvo": G @ Rs; o alvo nessa pose: Rt
             self.rest_s_inv[s] = (G[s] @ Rs).inverted()
             self.ref_t[t] = Rt
-        pel_s = fonte.data.bones.get(self.inverso.get("pelvis", ""))
-        pel_t = alvo.data.bones.get("pelvis")
+        pel_s = fonte.data.bones.get(self.inverso.get(n("pelvis") or "", ""))
+        pel_t = alvo.data.bones.get(n("pelvis") or "")
         self.pelvis_s0 = (cab_s[pel_s.name] if (quadro_ref is not None or ref is not None) else mw_s @ pel_s.head_local) if pel_s else Vector()
         self.pelvis_t0 = (mw_t @ pel_t.head_local) if pel_t else Vector()
         self.escala = (self.pelvis_t0.z / self.pelvis_s0.z) if pel_s and self.pelvis_s0.z > 0.05 else 1.0
@@ -263,6 +286,10 @@ class Retarget:
         for b in alvo.data.bones:
             if b.parent is None:
                 andar(b)
+
+    def n(self, jogo):
+        """Nome do osso do alvo para um nome do esqueleto de jogo (None quando o alvo não tem)."""
+        return self.no_alvo.get(jogo) if jogo else None
 
     @staticmethod
     def _ordem_de(arm):
@@ -295,7 +322,7 @@ class Retarget:
                 Ws = _rot(mw_s @ pb_s.matrix)
                 Q = Ws @ self.rest_s_inv[s] @ self.ref_t[b.name]
                 pos = sem_pose.to_translation()
-                if b.name == "pelvis":
+                if b.name == self.n("pelvis"):
                     atual = mw_s @ pb_s.head
                     if self.desvio is not None:
                         # "no lugar": tira o deslocamento do quadril no chão (e o giro do corpo fica)

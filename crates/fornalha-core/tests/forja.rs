@@ -769,7 +769,7 @@ async fn correcao_de_contato_trava_o_pe_que_escorrega() {
     .await
     .unwrap();
     let antes = r["clipes"][0].clone();
-    eprintln!("antes: {antes}");
+    eprintln!("antes: {antes} / notas: {}", r["notas"]);
     let escorregou =
         |c: &serde_json::Value| c["problemas"].as_array().unwrap().iter().filter(|p| p["tipo"] == "escorrega").cloned().collect::<Vec<_>>();
     assert!(!escorregou(&antes).is_empty(), "a captura de teste escorrega: {antes}");

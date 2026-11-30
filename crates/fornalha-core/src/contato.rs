@@ -438,7 +438,11 @@ pub async fn corrigir_arquivo(blender: &Achado, pasta_dados: &Path, entrada: &Pa
         let pedido: Pedido = serde_json::from_slice(&texto)
             .map_err(|e| Erro::novo("correcao_de_contato_falhou", format!("Pedido da animação {nome} ilegível: {e}")))?;
         let c = corrigir(&pedido)?;
-        let destino = pasta.join(format!("{}.corrigido.json", crate::projeto::nome_de_pasta(&nome)));
+        // o mesmo nome que o Blender procura na próxima leitura (para partir da captura original guardada)
+        let destino = an["corrigido"]
+            .as_str()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| pasta.join(format!("{}.corrigido.json", crate::projeto::nome_de_pasta(&nome))));
         std::fs::write(&destino, serde_json::to_vec(&c).unwrap_or_default()).map_err(|e| Erro::io(&destino, e))?;
         let _ = std::fs::remove_file(&arq);
         resumo.push(json!({"animacao": nome, "ossos_mexidos": c.mudaram, "maior_giro_graus": (c.maior_giro_graus * 10.0).round() / 10.0,

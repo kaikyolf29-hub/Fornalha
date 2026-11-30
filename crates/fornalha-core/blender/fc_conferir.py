@@ -430,8 +430,13 @@ class Conferencia:
                 membro = {nome} | filhos | ({b.parent.name} if b.parent else set())
                 gm = {idx_grupo[c] for c in membro if c in idx_grupo}
                 ficam, firme = [], []
+                # pé: o cano da bota e a canela (peso na canela) na altura do tornozelo são da perna, não do pé
+                gp = {idx_grupo[b.parent.name]} if (not mao and b.parent and b.parent.name in idx_grupo) else set()
+                topo = h[2] - 0.01 * self.H
                 for i in cand:
                     gs = obj.data.vertices[int(i)].groups
+                    if gp and arm_co[int(i)][2] > topo and sum(ge.weight for ge in gs if ge.group in gp) >= 0.5:
+                        continue
                     if sum(ge.weight for ge in gs if ge.group in gm) >= 0.5:
                         ficam.append(int(i))
                         firme.append(sum(ge.weight for ge in gs if ge.group in gf) < 0.5)

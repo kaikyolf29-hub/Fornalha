@@ -1,8 +1,9 @@
 # Captura de movimento por vídeo: estudo de viabilidade (30/11/2026)
 
 > Pedido do criador: olhar o **RGB MoCap** (github.com/toyxyz/toyxyz_RGBMocap) e ver se dá para trazer a ideia
-> para o estúdio de movimento da Fornalha, como **próxima atualização**. Nada foi implementado ainda. As licenças
-> abaixo foram lidas nas páginas de cada modelo em 30/11/2026; conferir de novo antes de implementar (regra do app).
+> para o estúdio de movimento da Fornalha, como **próxima atualização**. As licenças abaixo foram lidas nas páginas
+> de cada modelo em 30/11/2026 e conferidas de novo na implementação (issue #4). **O que foi feito e como usar está
+> no fim, em "Como ficou (issue #4)".**
 
 ## O que o RGB MoCap faz
 - App de Windows (Python + PySide6) que transforma **vídeo comum em animação 3D editável**: uma pessoa, várias
@@ -75,3 +76,27 @@ antes de pôr no instalador.
 - Não baixar nem embutir SMPL, SMPL-X, SMPL-H ou MANO (a licença proíbe uso comercial e repasse).
 - Não usar os pesos não comerciais "só para o criador" dentro do instalador vendido.
 - Não dizer que a captura por vídeo funciona em alguma placa antes de rodar nela.
+
+## Como ficou (issue #4, 30/11/2026)
+- **Correção de contato (`fix_contact`)**: o Kimodo MotionCorrection (NVIDIA, Apache-2.0) foi trazido para
+  `crates/fornalha-core/kimodo/` e compilado no núcleo (`build.rs`, com o Eigen, MPL 2.0). O Blender lê a animação
+  (`fc_contato.py`), o núcleo corrige e o Blender grava, guardando a captura original (em `.contato/<personagem>/`). Os intervalos
+  de contato são achados sozinhos (altura e velocidade do pé e da mão) ou vêm da IA/da janela; chão plano ou em
+  níveis. Recibo `kimodo-motion-correction` no glb.
+- **Fonte `video` no `import_motion`**: com `modelo` (gem-x, gvhmr, smpl-x...). O recibo do modelo fica em
+  `Motion/video*/recibo_do_video.json`; a régua de licenças bloqueia num projeto à venda o que vier de modelo não
+  comercial (`captura-video-nao-comercial`) ou desconhecido.
+- **Captura por vídeo (`capture_motion`)**: o GEM-X + SOMA-X roda num processo à parte
+  (`workers/gemx_fornalha.py`), instalado pela janela depois do aceite `nvidia-gem-x` (Licenças). O detector
+  YOLOX do GEM-X não é baixado: a pessoa é achada por **subtração de fundo** (câmera parada; a pessoa precisa se
+  mexer, ou vem a foto do fundo, ou a caixa). Sai o BVH no esqueleto SOMA em `Motion/video-gem-x/<nome>.bvh`, os
+  contatos que o GEM-X prevê (`<nome>.contatos.json`), uma cópia do vídeo e o índice `capturas.json`. Com
+  `personagem`, o banco passa o movimento para o esqueleto de jogo, o Kimodo trava o pé nos contatos do vídeo e a
+  régua confere.
+- **Estúdio de movimento (janela, estação Movimento → Estúdio 3D)**: o vídeo da captura aparece ao lado do boneco,
+  no mesmo quadro; as faixas de contato (pé esquerdo, pé direito, mão esquerda, mão direita) vêm do vídeo ou da
+  procura automática; arrastar marca um trecho, clicar apaga; chão plano (altura) ou em níveis (de/até o quadro,
+  altura); "Aplicar correção" roda só o Kimodo sobre a captura original, sem rodar o vídeo de novo.
+- **Provas**: testes do núcleo (Kimodo em Rust), teste do Blender no CI (pé escorregando corrigido e aprovado pela
+  régua), teste com um GEM-X de mentira (`tests/workers_falsos/gemx`) que passa pela cadeia inteira, e a medição do
+  GEM-X de verdade no processador do CI (workflow "Captura por vídeo"; o tempo está no ESTADO.md).

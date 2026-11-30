@@ -15,6 +15,8 @@ ignis = open("AVISOS.md", encoding="utf-8").read().split("```")[1].strip()
 troca = {
     "@@THREE@@": open("app/ui/vendor/three/LICENSE", encoding="utf-8").read().strip(),
     "@@IGNIS@@": ignis,
+    "@@KIMODO@@": open("crates/fornalha-core/kimodo/LICENSE", encoding="utf-8").read().strip(),
+    "@@MPL2@@": open("crates/fornalha-core/kimodo/eigen/COPYING.MPL2", encoding="utf-8").read().strip(),
     "@@OFL_ARCHIVO@@": open("app/ui/fontes/OFL-Archivo.txt", encoding="utf-8").read().strip(),
     "@@OFL_CORMORANT@@": open("app/ui/fontes/OFL-CormorantGaramond.txt", encoding="utf-8").read().strip(),
 }

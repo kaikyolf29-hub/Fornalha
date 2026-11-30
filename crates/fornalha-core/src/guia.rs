@@ -79,6 +79,12 @@ Este jogo é feito pela IA (você) com duas ferramentas que trabalham juntas:
    perto; estilos material, barro e anime). Para ajustar um quadro: `edit_motion` (girar/mover um osso,
    espalhado suave nos vizinhos; `salvar_como` guarda a original) e veja de novo. A pessoa faz o mesmo no
    Estúdio 3D da janela (estação Movimento).
+   **Pé ou mão escorregando**: `fix_contact` (Kimodo MotionCorrection, processador) trava pé e mão no chão
+   por intervalo (acha sozinho ou recebe `contatos`; chão plano ou em níveis) e guarda a original.
+   **Movimento de um vídeo**: `capture_motion` (GEM-X + SOMA-X da NVIDIA; câmera parada, uma pessoa; a
+   pessoa aceita a licença e instala pela janela) grava o BVH em `Motion/video-gem-x/`, põe no personagem e
+   trava o pé com o contato visto no vídeo. Um BVH feito em outro programa com modelo não comercial entra no
+   `import_motion` com `fonte: "video"` e o nome do modelo em `modelo` (gvhmr, smpl-x...): fica fora de jogo à venda.
    **Regras do corpo** (luta e tudo mais: andar, pegar, sentar, colher, nadar, gesto): 2 braços, 2 pernas
    e 5 dedos por mão (polegar com 2 juntas, os outros com 3); cada junta de dedo só fecha para a palma;
    cotovelo e joelho dobram para um lado só; a animação **não tem física** — equilíbrio, peso e contato são

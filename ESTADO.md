@@ -1205,3 +1205,33 @@ tremedeira; mapa pelo plano (erosão, rio, estradas com ponte, vila, masmorra); 
 novo da Erethea Engine (a IA confere a cena, roda script e cria animação no editor); requisito novo "Ignis aberto
 para a dublagem e o cérebro no PC"; pergunta nova "Quais modelos de IA ela usa?" (só os ligados no código).
 `npm test` do site verde; conferido no navegador em 1440, 768 e 390 px sem rolagem lateral.
+
+### Planos do criador para o futuro: placa NVIDIA, Mac e duas máquinas juntas (30/11)
+Ideias anotadas a pedido do criador, **sem data e sem trabalho agora**. Ele vai fazer o jogo dele (estilo
+cinematográfico, foco em qualidade visual dos personagens e do mundo, muita referência) no PC atual e, com o
+tempo e o dinheiro, trocar de máquina.
+1. **Placa NVIDIA de 16 GB:** o caminho da Fornalha para NVIDIA existe, mas nunca foi provado numa placa de
+   verdade. Quando chegar, o primeiro passo é o item 2 do "Próximo passo" (modelos de placa em Máquina e a parte 9
+   do TESTE_DO_CRIADOR.md).
+2. **Porte para o Mac (Mac Studio ou MacBook com muita memória, 64 a 128 GB):** o criador quer abrir o Claude
+   Code no próprio Mac (app ou terminal), ligar o repositório, pedir o porte e **testar ali mesmo, na máquina
+   dele**. Não é versão nova: é **um instalador a mais na mesma versão** (como hoje saem Windows, .deb, .rpm e
+   AppImage com o mesmo número). Pontos a conferir na época:
+   - A janela (Tauri), o núcleo em Rust e o Blender têm versão para Mac. A **Erethea** hoje só sai para Windows
+     (`erethea-setup-x86_64.exe`): a versão Mac vira pedido para a sessão da Erethea.
+   - O **3D pela IA** (TRELLIS.2) hoje roda em placa NVIDIA ou no processador. No Mac (Apple Silicon) tem de ser
+     medido; não dizer que funciona antes da prova no Mac.
+   - O **Ignis** (dublagem e cérebro) também precisa de versão Mac. Com 64 a 128 GB de memória dá para pensar
+     num cérebro local grande (Qwen ou outro). A licença comercial de cada modelo é conferida na página dele na
+     época, como manda a regra.
+   - O CI do GitHub tem máquinas Mac: o instalador do Mac pode ser montado e testado lá antes. Mas "funciona no
+     Mac" só vale depois do teste no Mac do criador.
+   - **Sem conta de desenvolvedor** (decisão de 28/11): o Mac avisa que o app é de desenvolvedor não
+     identificado. A pessoa libera em Ajustes do Sistema → Privacidade e Segurança → "Abrir Mesmo Assim". A
+     conta da Apple é paga por ano; decidir na época.
+3. **Duas máquinas juntas:** a Fornalha no Mac usando também o PC com a placa NVIDIA, separado, para as partes
+   pesadas (3D e imagem pela IA), dividindo o trabalho entre os dois. Hoje a Fornalha já fala com o ComfyUI e o
+   Ignis por endereço (127.0.0.1 e porta). A "máquina ajudante" seria esse mesmo caminho apontado para o outro
+   PC da rede de casa. **Decisão do criador antes de fazer:** a regra atual é falar só com 127.0.0.1. Proposta:
+   só a rede de casa, desligado por padrão, o endereço digitado na janela, nada pela internet e sem telemetria.
+4. **Os outros apps do criador** (Ignis e os demais) também iriam para o Mac, cada um na sessão dele.

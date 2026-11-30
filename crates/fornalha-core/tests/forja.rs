@@ -662,3 +662,159 @@ async fn quatro_vistas_projetam_de_volta_na_textura() {
     let g: serde_json::Value = serde_json::from_slice(&b[20..20 + n]).unwrap();
     assert!(g["images"].as_array().is_some_and(|i| !i.is_empty()), "sem imagem no glb");
 }
+
+/// Andar de captura (BVH com os nomes do ACCAD) com o pé de apoio escorregando `escorrega` metros em cada
+/// passo: o quadril vai para a frente a 0,8 m/s e as pernas são resolvidas por IK no plano para o pé
+/// ficar no lugar, mais o erro de propósito.
+fn bvh_andar_escorregando(escorrega: f64) -> String {
+    let mut h =
+        String::from("HIERARCHY\nROOT Hips\n{\n OFFSET 0 94 0\n CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n");
+    fn junta(nome: &str, off: (f64, f64, f64), filhos: &[String]) -> String {
+        let mut s = format!("JOINT {nome}\n{{\n OFFSET {} {} {}\n CHANNELS 3 Zrotation Xrotation Yrotation\n", off.0, off.1, off.2);
+        if filhos.is_empty() {
+            s += " End Site\n {\n  OFFSET 0 5 0\n }\n";
+        }
+        for f in filhos {
+            s += f;
+        }
+        s + "}\n"
+    }
+    let cabeca = junta("Neck", (0.0, 20.0, 0.0), &[junta("Head", (0.0, 10.0, 0.0), &[])]);
+    let mut bracos = Vec::new();
+    for (lado, x) in [("Left", 1.0), ("Right", -1.0)] {
+        let mao = junta(&format!("{lado}Hand"), (x * 25.0, 0.0, 0.0), &[]);
+        let ante = junta(&format!("{lado}ForeArm"), (x * 27.0, 0.0, 0.0), &[mao]);
+        let braco = junta(&format!("{lado}Arm"), (x * 15.0, 0.0, 0.0), &[ante]);
+        bracos.push(junta(&format!("{lado}Shoulder"), (x * 3.0, 18.0, 0.0), &[braco]));
+    }
+    let mut filhos_peito = vec![cabeca];
+    filhos_peito.extend(bracos);
+    let peito = junta("Spine1", (0.0, 12.0, 0.0), &filhos_peito);
+    h += &junta("ToSpine", (0.0, 6.0, 0.0), &[junta("Spine", (0.0, 10.0, 0.0), &[peito])]);
+    for (lado, x) in [("Left", 1.0), ("Right", -1.0)] {
+        let dedo = junta(&format!("{lado}ToeBase"), (0.0, -4.0, 12.0), &[]);
+        let pe = junta(&format!("{lado}Foot"), (0.0, -42.0, 0.0), &[dedo]);
+        let canela = junta(&format!("{lado}Leg"), (0.0, -43.0, 0.0), &[pe]);
+        h += &junta(&format!("{lado}UpLeg"), (x * 9.0, -2.0, 0.0), &[canela]);
+    }
+    h += "}\n";
+    // ordem dos canais: ToSpine 0, Spine 1, Spine1 2, Neck 3, Head 4, ombro/braço/antebraço/mão esquerdos 5-8,
+    // direitos 9-12, coxa/canela/pé/dedo esquerdos 13-16, direitos 17-20
+    let n = 120;
+    let (ciclo, v, altura, l1, l2) = (40.0f64, 80.0f64, 84.0f64, 43.0f64, 42.0f64);
+    let esc = escorrega * 100.0;
+    h += &format!("MOTION\nFrames: {n}\nFrame Time: 0.0333333\n");
+    for q in 0..n {
+        let quadril_z = v * q as f64 / 30.0;
+        let mut rot = vec![0.0f64; 21];
+        for (coxa, fase0) in [(13usize, 0.0f64), (17usize, 20.0f64)] {
+            let c = (q as f64 + fase0) % ciclo;
+            let passo = ((q as f64 + fase0) / ciclo).floor();
+            let plantado = v * (passo * ciclo + 12.0 - fase0) / 30.0;
+            let (pz, py) = if c < 24.0 {
+                (plantado + esc * (c / 23.0 - 0.5), 7.0)
+            } else {
+                let s = (c - 24.0) / 16.0;
+                let ini = plantado + esc * 0.5;
+                let fim = plantado + v * ciclo / 30.0 - esc * 0.5;
+                (ini + (fim - ini) * s, 7.0 + 10.0 * (std::f64::consts::PI * s).sin())
+            };
+            let (hz, hy) = (quadril_z, altura - 2.0);
+            let (dz, dy) = (pz - hz, py - hy);
+            let d = (dz * dz + dy * dy).sqrt().min(l1 + l2 - 0.1);
+            let theta = (-dz).atan2(-dy);
+            let alfa = ((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)).clamp(-1.0, 1.0).acos();
+            let t1 = theta - alfa;
+            let (kz, ky) = (hz - l1 * t1.sin(), hy - l1 * t1.cos());
+            let t2 = (-(pz - kz)).atan2(-(py - ky));
+            rot[coxa] = t1.to_degrees();
+            rot[coxa + 1] = (t2 - t1).to_degrees();
+            rot[coxa + 2] = -t2.to_degrees();
+        }
+        let mut linha = vec![0.0, altura, quadril_z, 0.0, 0.0, 0.0];
+        for x in rot {
+            linha.extend([0.0, x, 0.0]);
+        }
+        h += &linha.iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>().join(" ");
+        h += "\n";
+    }
+    h
+}
+
+/// Correção de contato (Kimodo MotionCorrection, dentro da Fornalha): uma captura com o pé escorregando
+/// 12 cm é reprovada pela régua; o Kimodo trava o pé no chão e a régua (check_motion) aprova depois. Corrigir
+/// de novo, agora com a mão presa por um intervalo, parte da captura original guardada.
+#[tokio::test]
+async fn correcao_de_contato_trava_o_pe_que_escorrega() {
+    let blender = blender_ou_pula!();
+    let tmp = tempfile::tempdir().unwrap();
+    let saida = tmp.path().join("aren.glb");
+    forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "personagem", "saida": saida, "previa": false, "personagem": {"id": "aren", "tipo": "humano"}}),
+        TEMPO,
+    )
+    .await
+    .unwrap();
+    let bvh = tmp.path().join("andar_escorregando.bvh");
+    std::fs::write(&bvh, bvh_andar_escorregando(0.12)).unwrap();
+    let r = forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "aplicar_banco", "entrada": saida, "saida": saida, "corrigir": false, "imagens": "nenhuma",
+                "clipes": [{"arquivo": bvh, "acao": "*", "como": "andar_escorregando", "laco": false}]}),
+        TEMPO,
+    )
+    .await
+    .unwrap();
+    let antes = r["clipes"][0].clone();
+    eprintln!("antes: {antes}");
+    let escorregou =
+        |c: &serde_json::Value| c["problemas"].as_array().unwrap().iter().filter(|p| p["tipo"] == "escorrega").cloned().collect::<Vec<_>>();
+    assert!(!escorregou(&antes).is_empty(), "a captura de teste escorrega: {antes}");
+
+    let pedido = fornalha_core::contato::ArgsContato {
+        arquivo: saida.to_string_lossy().into_owned(),
+        animacoes: Some(vec!["andar_escorregando".into()]),
+        imagens: Some("nenhuma".into()),
+        ..Default::default()
+    };
+    let r = fornalha_core::contato::corrigir_arquivo(&blender, tmp.path(), &saida, &saida, &pedido).await.unwrap();
+    eprintln!("depois do Kimodo: {}", r["clipes"][0]);
+    eprintln!("contato: {}", r["contato"]);
+    let c = &r["contato"][0];
+    assert!(c["ossos_mexidos"].as_array().unwrap().len() >= 2, "{c}");
+    assert!(!c["intervalos"]["pe_e"].as_array().unwrap().is_empty(), "achou o apoio do pé: {c}");
+    assert!(escorregou(&r["clipes"][0]).is_empty(), "o Kimodo travou o pé: {}", r["clipes"][0]);
+    // a régua de verdade (check_motion) aprova o arquivo regravado
+    let r = forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "conferir", "entrada": saida, "animacoes": ["andar_escorregando"], "imagens": "nenhuma"}),
+        TEMPO,
+    )
+    .await
+    .unwrap();
+    eprintln!("check_motion: {}", r["clipes"][0]);
+    assert!(escorregou(&r["clipes"][0]).is_empty(), "{}", r["clipes"][0]);
+    assert_eq!(r["aprovado"], true, "a régua aprova depois da correção de contato: {}", r["clipes"][0]);
+
+    // "Aplicar correção" de novo, com a mão esquerda parada nos quadros 30 a 50: parte da original
+    let pedido = fornalha_core::contato::ArgsContato {
+        contatos: vec![fornalha_core::contato::Intervalo {
+            membro: "mao_e".into(),
+            inicio: 30,
+            fim: 50,
+            no_chao: Some(false),
+            ..Default::default()
+        }],
+        ..pedido
+    };
+    let r = fornalha_core::contato::corrigir_arquivo(&blender, tmp.path(), &saida, &saida, &pedido).await.unwrap();
+    let c = &r["contato"][0];
+    eprintln!("de novo: {c}");
+    assert_eq!(c["da_original"], true, "partiu da captura original guardada: {c}");
+    assert!(c["ossos_mexidos"].as_array().unwrap().iter().any(|o| o.as_str().unwrap().contains("Arm")), "o braço esquerdo foi mexido: {c}");
+    assert!(escorregou(&r["clipes"][0]).is_empty(), "{}", r["clipes"][0]);
+}

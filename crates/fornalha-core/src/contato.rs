@@ -305,7 +305,9 @@ pub fn corrigir(p: &Pedido) -> Resultado<Corrigido> {
     for i in 0..n {
         let d = deriva(i);
         let r = [raiz[i * 3] - d[0], raiz[i * 3 + 1] - d[1], raiz[i * 3 + 2] - d[2]];
-        let q: Vec<Quat> = (0..j).map(|k| qnorm([rot[(i * j + k) * 4], rot[(i * j + k) * 4 + 1], rot[(i * j + k) * 4 + 2], rot[(i * j + k) * 4 + 3]])).collect();
+        let q: Vec<Quat> = (0..j)
+            .map(|k| qnorm([rot[(i * j + k) * 4], rot[(i * j + k) * 4 + 1], rot[(i * j + k) * 4 + 2], rot[(i * j + k) * 4 + 3]]))
+            .collect();
         let g = mundo(&p.juntas, r, &q);
         for k in 0..j {
             giro[k] = giro[k].max(angulo(quat_de(&g[k]), quat_de(&p.globais[i][k])));
@@ -378,9 +380,9 @@ pub fn validar(a: &ArgsContato) -> Resultado<()> {
         match ch["tipo"].as_str() {
             Some("plano") | None => {}
             Some("niveis") => {
-                let ok = ch["niveis"].as_array().is_some_and(|v| {
-                    v.iter().all(|n| n["inicio"].is_i64() && n["fim"].is_i64() && n["altura"].is_number())
-                });
+                let ok = ch["niveis"]
+                    .as_array()
+                    .is_some_and(|v| v.iter().all(|n| n["inicio"].is_i64() && n["fim"].is_i64() && n["altura"].is_number()));
                 if !ok {
                     return Err(Erro::argumento("chao.niveis: lista de {inicio, fim, altura} (quadros e metros)."));
                 }
@@ -493,7 +495,7 @@ mod testes {
 
     /// Andar no plano: o quadril vai para a frente a 0,8 m/s, as pernas resolvidas por IK de dois ossos
     /// para o pé de apoio ficar no lugar, e um erro de propósito: o pé de apoio escorrega 10 cm.
-    fn andar(escorrega: f32) -> (Vec<Vec<Global>>, Vec<[f32; 4]>, Vec<(usize, usize, usize)>) {
+    fn andar(escorrega: f32) -> (Vec<Vec<Global>>, Vec<[f32; 4]>) {
         let juntas = esqueleto();
         let n = 120;
         let ciclo = 40.0f32;
@@ -502,7 +504,6 @@ mod testes {
         let (l1, l2) = (0.43f32, 0.42f32);
         let mut globais = Vec::new();
         let mut contatos = Vec::new();
-        let mut apoios = Vec::new();
         for q in 0..n {
             let t = q as f32 / 30.0;
             let quadril_z = v * t;
@@ -542,14 +543,11 @@ mod testes {
                 rot[coxa] = giro_x(t1.to_degrees());
                 rot[coxa + 1] = giro_x((t2 - t1).to_degrees());
                 rot[coxa + 2] = giro_x(-t2.to_degrees());
-                if q == 0 {
-                    apoios.push((coxa + 2, 0, 0));
-                }
             }
             contatos.push(cont);
             globais.push(mundo(&juntas, [0.0, altura, quadril_z], &rot));
         }
-        (globais, contatos, apoios)
+        (globais, contatos)
     }
 
     fn pedido(globais: Vec<Vec<Global>>, contatos: Vec<[f32; 4]>) -> Pedido {
@@ -567,6 +565,7 @@ mod testes {
     }
 
     /// O quanto o pé foge do lugar em cada fase de apoio (cm, o pior).
+    #[allow(clippy::needless_range_loop)]
     fn escorregada(globais: &[Vec<Global>], contatos: &[[f32; 4]], pe: usize, canal: usize) -> f32 {
         let mut pior = 0.0f32;
         let mut ini: Option<usize> = None;
@@ -593,7 +592,7 @@ mod testes {
 
     #[test]
     fn ida_e_volta_sem_mudar_nada() {
-        let (g, c, _) = andar(0.0);
+        let (g, c) = andar(0.0);
         let juntas = esqueleto();
         for quadro in g.iter().take(5) {
             let (r, q) = locais(&juntas, quadro, [0.0; 3]);
@@ -611,7 +610,7 @@ mod testes {
     /// A prova da correção: o pé de apoio que escorrega 10 cm fica parado depois do Kimodo.
     #[test]
     fn kimodo_trava_o_pe_que_escorrega() {
-        let (g, c, _) = andar(0.10);
+        let (g, c) = andar(0.10);
         let antes_e = escorregada(&g, &c, 4, 0);
         let antes_d = escorregada(&g, &c, 8, 2);
         assert!(antes_e > 8.0 && antes_d > 8.0, "o andar de teste escorrega: {antes_e} {antes_d}");
@@ -632,7 +631,7 @@ mod testes {
     /// pé em relação ao chão que anda, e o quadril continua no lugar.
     #[test]
     fn ciclo_no_lugar_continua_no_lugar() {
-        let (mut g, c, _) = andar(0.10);
+        let (mut g, c) = andar(0.10);
         // tira o deslocamento: o quadril fica parado e tudo anda para trás a 0,8 m/s
         for (i, q) in g.iter_mut().enumerate() {
             let dz = 0.8 * i as f32 / 30.0;
@@ -660,7 +659,7 @@ mod testes {
     /// Mão presa por intervalo: o pino leva a mão ao alvo e o resto do corpo segue a captura.
     #[test]
     fn pino_prende_a_mao_no_alvo() {
-        let (g, c, _) = andar(0.0);
+        let (g, c) = andar(0.0);
         let mut p = pedido(g.clone(), vec![[0.0; 4]; c.len()]);
         let n = g.len();
         let mut mascara = vec![0.0f32; n];
@@ -693,7 +692,7 @@ mod testes {
             ..Default::default()
         })
         .is_ok());
-        let (g, c, _) = andar(0.0);
+        let (g, c) = andar(0.0);
         let mut p = pedido(g, c);
         p.indices.pe_e = 99;
         assert!(corrigir(&p).is_err());

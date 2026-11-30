@@ -1353,6 +1353,78 @@ def tarefa_editar_movimento(t):
     }
 
 
+def tarefa_contato_ler(t):
+    """Correção de contato, passo 1: cada animação no formato do Kimodo (pedido em arquivo), com os
+    intervalos de contato achados ou pedidos e a pose alvo dos pinos."""
+    import fc_conferir
+    import fc_contato
+
+    objs, arm = _com_esqueleto(t)
+    acoes = _acoes_do_glb(objs, arm)
+    quero = set(t.get("animacoes") or [])
+    if quero:
+        faltam = sorted(quero - {a.name for a in acoes})
+        if faltam:
+            raise ValueError(f"animação {', '.join(faltam)} não existe; o modelo tem: {', '.join(a.name for a in acoes) or 'nenhuma'}")
+        acoes = [a for a in acoes if a.name in quero]
+    if not acoes:
+        raise ValueError("o modelo não tem animações para corrigir")
+    esq = fc_contato.esqueleto(arm)
+    conf = fc_conferir.Conferencia(arm, t.get("altura_m"))
+    os.makedirs(t["pasta"], exist_ok=True)
+    feitas = [fc_contato.ler(arm, a, esq, conf, t, t["pasta"]) for a in acoes]
+    return {"arquivos": {}, "animacoes": feitas, "quadril": esq["quadril"], "pes": esq["pes"], "maos": esq["maos"]}
+
+
+def tarefa_contato_gravar(t):
+    """Correção de contato, passo 3: grava o que o Kimodo corrigiu, confere com a régua e regrava o glb."""
+    import fc_conferir
+    import fc_contato
+
+    objs, arm = _com_esqueleto(t)
+    acoes = {a.name: a for a in _acoes_do_glb(objs, arm)}
+    esq = fc_contato.esqueleto(arm)
+    mexidas = []
+    ossos = {}
+    for x in t["animacoes"]:
+        acao = acoes.get(x["nome"])
+        if acao is None:
+            raise ValueError(f"a animação {x['nome']} sumiu do modelo")
+        ossos[acao.name] = fc_contato.gravar(arm, acao, esq, x["corrigido"])
+        mexidas.append(acao)
+    # o pé já foi travado pelo Kimodo: as outras correções da régua (se pedidas) não mexem mais nele
+    t2 = dict(t)
+    t2["correcoes"] = [q for q in (t.get("correcoes") or ("trancos", "dobradicas", "corpo_solido", "torcao", "chao", "pesos")) if q != "pes"]
+    conf, res, correcoes, antes = _conferir_e_corrigir(t2, objs, arm, mexidas, bool(t.get("corrigir")))
+    saida = t.get("saida") or t["entrada"]
+    for a in bpy.data.actions:
+        a.use_fake_user = True
+    if arm.animation_data:
+        arm.animation_data.action = mexidas[0]
+    tamanho = c.exportar_glb(saida, objs)
+    arquivos = {"modelo": saida}
+    imagens = t.get("imagens", "reprovados")
+    if imagens != "nenhuma":
+        f = fc_conferir.folha(os.path.splitext(saida)[0] + ".contato.png", conf, res, mexidas, todos=imagens == "todas")
+        if f:
+            arquivos["imagem"] = f["arquivo"]
+            arquivos["ordem_da_imagem"] = f["ordem"]
+    reprovados = [r["nome"] for r in res if not r["aprovado"]]
+    return {
+        "arquivos": arquivos,
+        "tamanho_bytes": tamanho,
+        "ossos_gravados": ossos,
+        "aprovado": not reprovados,
+        "reprovados": reprovados,
+        "clipes": res,
+        "correcoes": correcoes or None,
+        "problemas_antes": antes,
+        "regras": fc_conferir.regras(),
+        "regras_do_corpo": fc_conferir.regras_do_corpo(),
+        "animacoes": sorted(a.name for a in bpy.data.actions if a.use_fake_user or a.users),
+    }
+
+
 MARCOS_DO_CORPO = ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
                    "thigh_l", "calf_l", "foot_l", "ball_l")
 
@@ -1617,6 +1689,8 @@ TAREFAS = {
     "vestir": tarefa_vestir,
     "ver_movimento": tarefa_ver_movimento,
     "editar_movimento": tarefa_editar_movimento,
+    "contato_ler": tarefa_contato_ler,
+    "contato_gravar": tarefa_contato_gravar,
     "roupa": tarefa_roupa,
     "codigo": tarefa_codigo,
     "vistas": lambda t: __import__("fc_projetar").tarefa_vistas(t),

@@ -778,6 +778,9 @@ async fn correcao_de_contato_trava_o_pe_que_escorrega() {
         arquivo: saida.to_string_lossy().into_owned(),
         animacoes: Some(vec!["andar_escorregando".into()]),
         imagens: Some("nenhuma".into()),
+        // como no capture_motion: depois do pé, as outras correções da régua (a captura de pernas compridas
+        // fica flutuando no personagem da Forja e desce ao chão)
+        corrigir: Some(true),
         ..Default::default()
     };
     let r = fornalha_core::contato::corrigir_arquivo(&blender, tmp.path(), &saida, &saida, &pedido).await.unwrap();

@@ -620,6 +620,38 @@ def assentar_no_chao(arm, acao, conf, malhas, raiz="pelvis"):
     return int(np.sum(suave >= 0.002))
 
 
+def baixar_ao_chao(arm, acao, conf, malhas, raiz="pelvis"):
+    """Desce o corpo inteiro (o mesmo tanto em todos os quadros) quando nenhum pé encosta no chão: a captura
+    passada para um corpo de pernas mais curtas fica flutuando."""
+    if raiz not in arm.pose.bones:
+        raiz = next((n for n in ("Hips", "quadril", "raiz") if n in arm.pose.bones), None)
+    if raiz is None or not malhas:
+        return 0
+    cena = bpy.context.scene
+    qs = _quadros(acao)
+    menor = None
+    for q in qs:
+        cena.frame_set(q)
+        zs = [fc_conferir._co_do_chao(o) for o in malhas]
+        zs = [float(x[:, 2].min()) for x in zs if len(x)]
+        if zs:
+            menor = min(zs) if menor is None else min(menor, min(zs))
+    if menor is None or menor - conf.chao < 0.01:
+        return 0
+    desce = menor - conf.chao
+    P = Poses(arm)
+    mw3 = arm.matrix_world.to_3x3()
+    delta = mw3.inverted() @ Vector((0, 0, -float(desce)))
+    for q in qs:
+        cena.frame_set(q)
+        P.ler()
+        M = P.M[raiz].copy()
+        M.translation = M.translation + delta
+        P.por_mundo(raiz, M)
+        P.gravar([raiz], q, local=True)
+    return round(desce * 100, 1)
+
+
 def firmar_maos_e_pes(arm, conf, resultados):
     """O que a régua visual reprova e não é da animação, é do modelo (vale para todas): a mão/o pé da malha
     com peso no antebraço/na canela (fica para trás quando o osso gira) e a arma presa fora da mão. Firma os
@@ -701,6 +733,8 @@ def corrigir(arm, acoes, conf, resultados, quais=("trancos", "dobradicas", "pes"
                 log["trancos_no_fim"] = n
         if "chao" in quais and "abaixo_do_chao" in tipos:
             log["chao"] = assentar_no_chao(arm, acao, conf, conf.malhas)
+        elif "chao" in quais and "flutua" in tipos:
+            log["desceu_cm"] = baixar_ao_chao(arm, acao, conf, conf.malhas)
         if "pes" in quais and "escorrega" in tipos:
             # por último: a passada final de trancos e o assentar no chão mexem nas pernas e desfaziam o pé
             # travado (o andar do templário da IA continuava escorregando 11 cm depois de 3 rodadas)

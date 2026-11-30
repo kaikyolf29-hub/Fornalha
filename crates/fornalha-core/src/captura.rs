@@ -219,20 +219,25 @@ pub async fn ferramenta(f: &Fornalha, a: ArgsCaptura, quem: &str) -> Resultado<V
         // o clipe inteiro, sem laço: os quadros do vídeo são os da animação; com laço o banco recorta o ciclo
         let contatos: Vec<crate::contato::Intervalo> =
             if laco { Vec::new() } else { serde_json::from_value(json!(intervalos_do_video(&r["contatos"]))).unwrap_or_default() };
-        let corrigido = crate::contato::ferramenta(
-            f,
-            crate::contato::ArgsContato {
-                projeto: a.projeto.clone(),
-                arquivo: personagem,
-                animacoes: Some(vec![como]),
-                contatos,
-                original: Some(false),
-                corrigir: Some(true),
-                ..Default::default()
-            },
-            quem,
-        )
-        .await?;
+        let pedido = crate::contato::ArgsContato {
+            projeto: a.projeto.clone(),
+            arquivo: personagem,
+            animacoes: Some(vec![como]),
+            contatos,
+            original: Some(false),
+            corrigir: Some(true),
+            ..Default::default()
+        };
+        let mut corrigido = crate::contato::ferramenta(f, pedido.clone(), quem).await?;
+        if corrigido["aprovado"] != true && escorrega(&corrigido) && !pedido.contatos.is_empty() {
+            // os contatos que o GEM-X previu não bateram com o apoio do pé no personagem: de novo, da captura
+            // original guardada, com os apoios achados pela própria régua
+            let de_novo = crate::contato::ArgsContato { contatos: Vec::new(), original: Some(true), ..pedido };
+            let segundo = crate::contato::ferramenta(f, de_novo, quem).await?;
+            out["contato_pelos_contatos_do_video"] = corrigido;
+            corrigido = segundo;
+            out["contatos_usados"] = json!("achados no personagem (os do vídeo deixaram o pé escorregando)");
+        }
         out["aprovado"] = corrigido["aprovado"].clone();
         out["contato"] = corrigido;
     }
@@ -242,6 +247,16 @@ pub async fn ferramenta(f: &Fornalha, a: ArgsCaptura, quem: &str) -> Resultado<V
         "A captura entrou mas a régua reprovou: veja a imagem; ajuste os contatos (fix_contact) ou recorte o trecho bom (apply_motion com inicio/fim)."
     });
     Ok(out)
+}
+
+/// A régua achou pé escorregando em alguma animação do resultado do fix_contact?
+fn escorrega(r: &Value) -> bool {
+    r["animacoes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|a| a["problemas"].as_array().cloned().unwrap_or_default())
+        .any(|p| p["tipo"] == "escorrega")
 }
 
 #[cfg(test)]

@@ -360,11 +360,15 @@ def gravar(arm, acao, esq, arq_corrigido):
     qs = fc_corrigir._quadros(acao)
     if len(qs) != len(c["globais"]):
         raise ValueError(f"a correção de {acao.name} tem {len(c['globais'])} quadros; a animação tem {len(qs)}")
-    out = escrever(arm, acao, esq, rest_rot, qs, c["globais"], c.get("mudaram") or [])
-    # o que ficou gravado de verdade (os ossos que o Kimodo não mexeu ficam como estavam): é com isto que a
-    # próxima leitura reconhece a animação da Fornalha e parte da original guardada
-    _, gravado = ler_quadros(arm, acao, esq, rest_rot)
-    c["gravado"] = gravado
+    return escrever(arm, acao, esq, rest_rot, qs, c["globais"], c.get("mudaram") or [])
+
+
+def guardar_gravado(arm, acao, esq, arq_corrigido):
+    """Guarda a animação como ficou de verdade (depois do Kimodo e das outras correções da régua): é com isto
+    que a próxima leitura reconhece a animação da Fornalha e parte da captura original guardada."""
+    with open(arq_corrigido, encoding="utf-8") as f:
+        c = json.load(f)
+    rest_rot, _ = _descanso(arm, esq)
+    _, c["gravado"] = ler_quadros(arm, acao, esq, rest_rot)
     with open(arq_corrigido, "w", encoding="utf-8") as f:
         json.dump(c, f)
-    return out

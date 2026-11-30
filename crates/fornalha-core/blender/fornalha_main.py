@@ -1396,6 +1396,8 @@ def tarefa_contato_gravar(t):
     t2 = dict(t)
     t2["correcoes"] = [q for q in (t.get("correcoes") or ("trancos", "dobradicas", "corpo_solido", "torcao", "chao", "pesos")) if q != "pes"]
     conf, res, correcoes, antes = _conferir_e_corrigir(t2, objs, arm, mexidas, bool(t.get("corrigir")))
+    for x in t["animacoes"]:
+        fc_contato.guardar_gravado(arm, acoes[x["nome"]], esq, x["corrigido"])
     saida = t.get("saida") or t["entrada"]
     for a in bpy.data.actions:
         a.use_fake_user = True

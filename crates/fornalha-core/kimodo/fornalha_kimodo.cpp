@@ -34,6 +34,14 @@ namespace
 
 extern "C" {
 
+// A altura do chão onde a captura pisa (o descanso do personagem pode estar mais alto ou mais baixo que o
+// chão da captura: travar a ponta na altura do descanso girava o pé inteiro).
+static float altura_ou(const float* alturas, int i, float padrao)
+{
+    if (alturas == nullptr || std::isnan(alturas[i])) return padrao;
+    return alturas[i];
+}
+
 /*
  * Corrige o movimento no lugar (raiz e rot). Formatos, por quadro f e junta j:
  *   raiz[3*f + k]            translação da junta 0 (Y para cima, metros)
@@ -42,6 +50,8 @@ extern "C" {
  *   mascara_*[f]             1 = prende aquela ponta na pose alvo naquele quadro
  *   pais[j]                  pai de cada junta (-1 na raiz); a junta 0 é a raiz
  *   ref_t[3*j], ref_r[4*j]   pose de descanso local (translação; rotação em x, y, z, w)
+ *   alturas[4]               altura do chão para o tornozelo e a ponta (direito, esquerdo, ponta direita,
+ *                            ponta esquerda) onde a captura pisa; NaN = a altura do descanso
  * Devolve 0 quando deu certo; senão escreve o motivo em `erro`.
  */
 int fornalha_kimodo_corrigir(
@@ -66,6 +76,7 @@ int fornalha_kimodo_corrigir(
     int pe_d,
     float limiar_contato,
     float margem_raiz,
+    const float* alturas,
     char* erro,
     int tamanho_erro)
 {
@@ -130,11 +141,11 @@ int fornalha_kimodo_corrigir(
         auto pe = Animation::JointLocalToGlobal(pais_vec, pe_d, descanso).GetTranslation();
         contato[0].jointIndex = pe_d;
         contato[0].hintOffset = Math::Vector(0.0f, 0.0f, 0.1f);
-        contato[0].minHeight = pe.GetY();
+        contato[0].minHeight = altura_ou(alturas, 0, pe.GetY());
         pe = Animation::JointLocalToGlobal(pais_vec, pe_e, descanso).GetTranslation();
         contato[1].jointIndex = pe_e;
         contato[1].hintOffset = Math::Vector(0.0f, 0.0f, 0.1f);
-        contato[1].minHeight = pe.GetY();
+        contato[1].minHeight = altura_ou(alturas, 1, pe.GetY());
         auto& c_d = contato[0].contactMask;
         auto& c_e = contato[1].contactMask;
         c_d.resize(N);
@@ -159,10 +170,10 @@ int fornalha_kimodo_corrigir(
             contato.resize(4);
             contato[2].jointIndex = ponta_d;
             contato[2].contactType = Animation::kOneBone;
-            contato[2].minHeight = ponta.GetY();
+            contato[2].minHeight = altura_ou(alturas, 2, ponta.GetY());
             contato[3].jointIndex = ponta_e;
             contato[3].contactType = Animation::kOneBone;
-            contato[3].minHeight = ponta.GetY();
+            contato[3].minHeight = altura_ou(alturas, 3, Animation::JointLocalToGlobal(pais_vec, ponta_e, descanso).GetTranslation().GetY());
             contato[2].contactMask.resize(N);
             contato[3].contactMask.resize(N);
             for (std::size_t i = 0; i < N; ++i)

@@ -46,6 +46,7 @@ extern "C" {
         pe_d: c_int,
         limiar_contato: f32,
         margem_raiz: f32,
+        alturas: *const f32,
         erro: *mut c_char,
         tamanho_erro: c_int,
     ) -> c_int;
@@ -199,6 +200,23 @@ const LIMIAR_CONTATO: f32 = 0.5;
 const MARGEM_RAIZ: f32 = 0.04;
 
 /// Corrige uma animação com o Kimodo MotionCorrection.
+/// Onde a captura pisa: a altura baixa (5% dos quadros) do tornozelo e da ponta de cada pé, na ordem que o
+/// Kimodo lê (direito, esquerdo, ponta direita, ponta esquerda). O descanso do personagem pode ficar mais alto
+/// ou mais baixo que o chão da captura, e travar a ponta na altura do descanso girava o pé inteiro.
+fn alturas_do_chao(p: &Pedido) -> [f32; 4] {
+    let baixa = |k: Option<usize>| -> f32 {
+        let Some(k) = k else { return f32::NAN };
+        let mut ys: Vec<f32> = p.globais.iter().filter_map(|q| q.get(k).map(|x| x[5])).filter(|y| y.is_finite()).collect();
+        if ys.is_empty() {
+            return f32::NAN;
+        }
+        ys.sort_by(|a, b| a.total_cmp(b));
+        ys[(ys.len() as f32 * 0.05) as usize]
+    };
+    let ponta = |pe: usize| p.juntas.iter().position(|x| x.pai == pe as i32);
+    [baixa(Some(p.indices.pe_d)), baixa(Some(p.indices.pe_e)), baixa(ponta(p.indices.pe_d)), baixa(ponta(p.indices.pe_e))]
+}
+
 pub fn corrigir(p: &Pedido) -> Resultado<Corrigido> {
     let n = p.globais.len();
     let j = p.juntas.len();
@@ -260,6 +278,7 @@ pub fn corrigir(p: &Pedido) -> Resultado<Corrigido> {
     // no descanso, cada junta fica com rotação zero (as rotações são relativas a ele)
     let ref_r: Vec<f32> = (0..j).flat_map(|_| [0.0f32, 0.0, 0.0, 1.0]).collect();
     let contatos: Vec<f32> = p.contatos.iter().flatten().copied().collect();
+    let alturas = alturas_do_chao(p);
     let zeros = vec![0.0f32; n];
     let mut erro = vec![0 as c_char; 512];
     // SAFETY: todos os vetores têm o tamanho que a função C++ lê (n quadros, j juntas), conferido acima;
@@ -288,6 +307,7 @@ pub fn corrigir(p: &Pedido) -> Resultado<Corrigido> {
             p.indices.pe_d as c_int,
             LIMIAR_CONTATO,
             MARGEM_RAIZ,
+            alturas.as_ptr(),
             erro.as_mut_ptr(),
             erro.len() as c_int,
         )

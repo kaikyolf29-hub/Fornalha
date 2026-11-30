@@ -85,6 +85,31 @@ pub fn intervalos_do_video(contatos: &Value) -> Vec<Value> {
     out
 }
 
+/// O vídeo fica junto da captura no projeto (o estúdio de movimento mostra ele ao lado do boneco).
+fn copiar_video(video: &Path, pasta: &Path, nome: &str) -> Option<std::path::PathBuf> {
+    let ext = video.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_lowercase();
+    let destino = pasta.join(format!("{nome}.{ext}"));
+    if video.canonicalize().ok() == destino.canonicalize().ok() {
+        return Some(destino);
+    }
+    std::fs::copy(video, &destino).ok().map(|_| destino)
+}
+
+/// Índice das capturas (`Motion/video-gem-x/capturas.json`): clipe → BVH, contatos, vídeo, personagem e animação.
+pub fn registrar_captura(pasta: &Path, nome: &str, campos: Value) {
+    let arq = pasta.join("capturas.json");
+    let mut todas: Value = std::fs::read(&arq).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
+    if !todas.is_object() {
+        todas = json!({});
+    }
+    let item = &mut todas[nome];
+    if !item.is_object() {
+        *item = json!({});
+    }
+    crate::util::merge_patch(item, &campos);
+    let _ = std::fs::write(&arq, serde_json::to_vec_pretty(&todas).unwrap_or_default());
+}
+
 /// capture_motion.
 pub async fn ferramenta(f: &Fornalha, a: ArgsCaptura, quem: &str) -> Resultado<Value> {
     let p = f.projeto(a.projeto.as_deref())?;
@@ -134,6 +159,13 @@ pub async fn ferramenta(f: &Fornalha, a: ArgsCaptura, quem: &str) -> Resultado<V
     });
     let r = workers::rodar(&f.paths, Worker::GemX, &inst, &tarefa, tempo).await?;
     let bvh_rel = rel(&p.raiz, &bvh);
+    let video_no_projeto = copiar_video(&video, &pasta, &nome);
+    registrar_captura(
+        &pasta,
+        &nome,
+        json!({"bvh": bvh_rel, "contatos": rel(&p.raiz, &pasta.join(format!("{nome}.contatos.json"))),
+               "video": video_no_projeto.as_deref().map(|v| rel(&p.raiz, v)), "quando": crate::util::agora_iso()}),
+    );
     movimento::recibo_do_video(&pasta, std::slice::from_ref(&bvh_rel), "gem-x (capture_motion)", MODELO_VIDEO_GEMX)?;
     crate::geracao::recibo(
         f,
@@ -181,6 +213,7 @@ pub async fn ferramenta(f: &Fornalha, a: ArgsCaptura, quem: &str) -> Resultado<V
     )
     .await?;
     out["aplicado"] = aplicado.clone();
+    registrar_captura(&pasta, &nome, json!({"personagem": rel(&p.raiz, &f.resolver_no_projeto(&p, &personagem)), "animacao": como}));
     out["aprovado"] = aplicado["aprovado"].clone();
     if a.corrigir_contato.unwrap_or(true) {
         // o clipe inteiro, sem laço: os quadros do vídeo são os da animação; com laço o banco recorta o ciclo
@@ -224,6 +257,16 @@ mod testes {
         assert_eq!(v[1]["no_chao"], false);
         let i: Vec<crate::contato::Intervalo> = serde_json::from_value(json!(v)).unwrap();
         assert_eq!(i[1].inicio, 21);
+    }
+
+    #[test]
+    fn indice_das_capturas_junta_os_campos() {
+        let tmp = tempfile::tempdir().unwrap();
+        registrar_captura(tmp.path(), "andar", json!({"bvh": "Motion/video-gem-x/andar.bvh", "video": "Motion/video-gem-x/andar.mp4"}));
+        registrar_captura(tmp.path(), "andar", json!({"personagem": "Characters/aren/aren.glb", "animacao": "andar"}));
+        let v: Value = serde_json::from_slice(&std::fs::read(tmp.path().join("capturas.json")).unwrap()).unwrap();
+        assert_eq!(v["andar"]["video"], "Motion/video-gem-x/andar.mp4");
+        assert_eq!(v["andar"]["animacao"], "andar");
     }
 
     #[test]

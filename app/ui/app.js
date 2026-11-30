@@ -155,7 +155,7 @@ async function lerBytes(caminho) {
   return bytes.buffer;
 }
 // ponte para o Estúdio 3D (módulo à parte, estudio.js)
-window.Fornalha = { ferramenta, mensagem, calor, esc, pinta, dataUrl, lerBytes, raiz: () => raiz };
+window.Fornalha = { ferramenta, mensagem, calor, esc, pinta, dataUrl, lerBytes, raiz: () => raiz, escolher: (t) => escolherArquivo(t) };
 let urlVisualizador = null;
 async function abrirVisualizador(caminho) {
   const url = await urlDoModelo(caminho);

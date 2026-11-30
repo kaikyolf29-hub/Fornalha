@@ -79,7 +79,8 @@ function montarPalco() {
 }
 
 function redimensionar() {
-  const caixa = el("est-tela").parentElement.getBoundingClientRect();
+  // o tamanho do próprio quadro (com o vídeo da captura do lado, o palco se divide em dois)
+  const caixa = el("est-tela").getBoundingClientRect();
   const w = Math.max(200, Math.floor(caixa.width)), h = Math.max(200, Math.floor(caixa.height));
   e.renderer.setSize(w, h, false);
   e.camera.aspect = w / h;
@@ -193,6 +194,7 @@ function trocarClipe(nome) {
   pintarAjustes();
   pintarEsqueleto();
   refazerRastro();
+  prepararContato();
 }
 
 function quadroAtual() { return Math.round(e.tempo * FPS); }
@@ -233,6 +235,8 @@ function posar(semAjustes) {
   atualizarEsqueleto();
   el("est-quadro").textContent = `quadro ${quadroAtual()} de ${el("est-tempo").max}`;
   if (!e.tocando) el("est-tempo").value = String(quadroAtual());
+  moverAgora();
+  sincronizarVideo();
 }
 
 function irPara(q) {
@@ -246,6 +250,7 @@ function tocar(sim) {
   el("est-tocar").textContent = sim ? "Pausar" : "Tocar";
   if (sim) e.gizmo.detach();
   else { e.tempo = Math.round(e.tempo * FPS) / FPS; posar(); if (e.selecionado) e.gizmo.attach(e.selecionado); }
+  sincronizarVideo();
   pedirQuadro();
 }
 
@@ -560,6 +565,223 @@ function marcar(r) {
   pedirQuadro();
 }
 
+
+// ---------- captura por vídeo e contato (pé e mão no chão) ----------
+// Os quadros aqui contam do 0 (o do vídeo e o do estúdio); o Blender conta do 1: soma 1 ao mandar.
+const MEMBROS = [["pe_e", "pé esq."], ["pe_d", "pé dir."], ["mao_e", "mão esq."], ["mao_d", "mão dir."]];
+const c = { intervalos: vazioDeContato(), video: null, chave: null, arrasto: null, niveis: [] };
+
+function vazioDeContato() { return { pe_e: [], pe_d: [], mao_e: [], mao_d: [] }; }
+
+async function lerJson(caminho) {
+  try {
+    const b = await F.lerBytes(F.raiz() + "/" + caminho);
+    return b ? JSON.parse(new TextDecoder().decode(b)) : null;
+  } catch { return null; }
+}
+
+/** A captura (do índice Motion/video-gem-x/capturas.json) que fez esta animação deste personagem. */
+async function capturaDaAnimacao() {
+  const todas = await lerJson("Motion/video-gem-x/capturas.json");
+  if (!todas || !e.clipe) return null;
+  return Object.values(todas).find((x) => x.personagem === e.arquivo && x.animacao === e.clipe.name) || null;
+}
+
+async function prepararContato() {
+  const chave = `${e.arquivo}|${e.clipe?.name}`;
+  c.chave = chave;
+  const cap = await capturaDaAnimacao();
+  if (c.chave !== chave) return; // trocou de animação no meio
+  c.intervalos = vazioDeContato();
+  if (cap?.contatos) {
+    const j = await lerJson(cap.contatos);
+    for (const [m] of MEMBROS) for (const [a, b] of j?.intervalos?.[m] || []) c.intervalos[m].push({ inicio: a, fim: b, origem: "video" });
+  }
+  await mostrarVideo(cap?.video || null);
+  pintarContato();
+}
+
+async function mostrarVideo(caminho) {
+  const v = el("est-video"), palco = el("est-palco");
+  c.video = null;
+  if (caminho) {
+    const url = await F.dataUrl(F.raiz() + "/" + caminho);
+    if (url) { v.src = url; c.video = v; }
+  }
+  v.hidden = !c.video;
+  palco.classList.toggle("com-video", !!c.video);
+  if (!c.video) v.removeAttribute("src");
+  if (e.pronto) redimensionar();
+  sincronizarVideo();
+}
+
+/** O vídeo segue o quadro do estúdio (parado: no mesmo quadro; tocando: junto, na mesma velocidade). */
+function sincronizarVideo() {
+  const v = c.video;
+  if (!v || v.readyState < 1) return;
+  if (e.tocando) {
+    v.playbackRate = e.velocidade;
+    if (Math.abs(v.currentTime - e.tempo) > 0.2) v.currentTime = e.tempo;
+    if (v.paused) v.play().catch(() => {});
+  } else {
+    if (!v.paused) v.pause();
+    if (Math.abs(v.currentTime - e.tempo) > 0.5 / FPS) v.currentTime = e.tempo;
+  }
+}
+
+function totalDeQuadros() { return Math.max(1, Number(el("est-tempo").max)); }
+
+function pintarContato() {
+  const total = totalDeQuadros();
+  el("est-faixas").innerHTML = MEMBROS.map(([m, nome]) => {
+    const cor = "#" + CORES[m].toString(16).padStart(6, "0");
+    const blocos = c.intervalos[m].map((x, i) => `<span class="bloco ${x.origem === "achado" ? "achado" : ""}" data-membro="${m}" data-i="${i}" style="--c:${cor};left:${(100 * x.inicio) / total}%;width:${Math.max(0.4, (100 * (x.fim - x.inicio + 1)) / total)}%" title="${nome}: quadros ${x.inicio} a ${x.fim}${x.origem === "achado" ? " (achado sozinho)" : x.origem === "video" ? " (do vídeo)" : ""} · clique para apagar"></span>`).join("");
+    return `<div class="est-faixa"><span>${nome}</span><div class="trilha" data-membro="${m}">${blocos}<span class="agora"></span></div></div>`;
+  }).join("");
+  moverAgora();
+}
+
+function moverAgora() {
+  const x = `${(100 * quadroAtual()) / totalDeQuadros()}%`;
+  for (const a of document.querySelectorAll("#est-faixas .agora")) a.style.left = x;
+}
+
+function quadroNoPonto(trilha, ev) {
+  const r = trilha.getBoundingClientRect();
+  return Math.max(0, Math.min(totalDeQuadros(), Math.round(((ev.clientX - r.left) / r.width) * totalDeQuadros())));
+}
+
+el("est-faixas").addEventListener("pointerdown", (ev) => {
+  const bloco = ev.target.closest(".bloco");
+  if (bloco) {
+    c.intervalos[bloco.dataset.membro].splice(Number(bloco.dataset.i), 1);
+    pintarContato();
+    return;
+  }
+  const trilha = ev.target.closest(".trilha");
+  if (!trilha) return;
+  trilha.setPointerCapture(ev.pointerId);
+  const q = quadroNoPonto(trilha, ev);
+  c.arrasto = { membro: trilha.dataset.membro, de: q, novo: { inicio: q, fim: q, origem: "pedido" } };
+  c.intervalos[c.arrasto.membro].push(c.arrasto.novo);
+  pintarContato();
+});
+el("est-faixas").addEventListener("pointermove", (ev) => {
+  if (!c.arrasto) return;
+  const trilha = document.querySelector(`#est-faixas .trilha[data-membro="${c.arrasto.membro}"]`);
+  const q = quadroNoPonto(trilha, ev);
+  Object.assign(c.arrasto.novo, { inicio: Math.min(c.arrasto.de, q), fim: Math.max(c.arrasto.de, q) });
+  pintarContato();
+  if (e.clipe) irPara(q);
+});
+el("est-faixas").addEventListener("pointerup", () => {
+  if (!c.arrasto) return;
+  const lista = c.intervalos[c.arrasto.membro];
+  if (c.arrasto.novo.fim - c.arrasto.novo.inicio < 1) lista.splice(lista.indexOf(c.arrasto.novo), 1);
+  else juntar(c.arrasto.membro);
+  c.arrasto = null;
+  pintarContato();
+});
+
+/** Trechos que se encostam viram um só (o Kimodo trava o membro no meio de cada um). */
+function juntar(m) {
+  const lista = c.intervalos[m].sort((a, b) => a.inicio - b.inicio), saida = [];
+  for (const x of lista) {
+    const u = saida[saida.length - 1];
+    if (u && x.inicio <= u.fim + 1) { u.fim = Math.max(u.fim, x.fim); u.origem = "pedido"; } else saida.push({ ...x });
+  }
+  c.intervalos[m] = saida;
+}
+
+function pintarNiveis() {
+  el("est-niveis-lista").innerHTML = c.niveis.map((n, i) => `<div class="nivel">do quadro <input type="number" min="0" value="${n.inicio}" data-nivel="${i}" data-campo="inicio"> ao <input type="number" min="0" value="${n.fim}" data-nivel="${i}" data-campo="fim"> chão a <input type="number" step="0.05" value="${n.altura}" data-nivel="${i}" data-campo="altura"> m <button class="botao leve" data-tirar-nivel="${i}">tirar</button></div>`).join("") || `<p class="vazio" style="margin:0">Nenhum nível: marque de que quadro a que quadro o chão fica em outra altura (degrau, caixa, rampa).</p>`;
+}
+el("est-chao-tipo").addEventListener("change", () => {
+  const niveis = el("est-chao-tipo").value === "niveis";
+  el("est-chao-niveis").hidden = !niveis;
+  el("est-chao-plano").hidden = niveis;
+  pintarNiveis();
+});
+el("est-nivel-mais").addEventListener("click", () => {
+  const q = quadroAtual();
+  c.niveis.push({ inicio: q, fim: Math.min(totalDeQuadros(), q + 30), altura: 0.2 });
+  pintarNiveis();
+});
+el("est-niveis-lista").addEventListener("input", (ev) => {
+  const i = ev.target.dataset.nivel;
+  if (i !== undefined) c.niveis[Number(i)][ev.target.dataset.campo] = Number(ev.target.value);
+});
+el("est-niveis-lista").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-tirar-nivel]");
+  if (b) { c.niveis.splice(Number(b.dataset.tirarNivel), 1); pintarNiveis(); }
+});
+el("est-limpar-contato").addEventListener("click", () => { c.intervalos = vazioDeContato(); pintarContato(); });
+
+/** O pedido do fix_contact com o que está marcado (quadros do Blender: +1). */
+function pedidoDeContato() {
+  const maoNoChao = el("est-mao-chao").value === "sim";
+  const contatos = [];
+  for (const [m] of MEMBROS) {
+    for (const x of c.intervalos[m]) {
+      if (x.origem === "achado") continue; // o achado sozinho volta a ser achado
+      const item = { membro: m, inicio: x.inicio + 1, fim: x.fim + 1 };
+      if (m.startsWith("mao")) item.no_chao = maoNoChao;
+      contatos.push(item);
+    }
+  }
+  const chao = el("est-chao-tipo").value === "niveis"
+    ? { tipo: "niveis", niveis: c.niveis.map((n) => ({ inicio: n.inicio + 1, fim: n.fim + 1, altura: n.altura })) }
+    : { tipo: "plano", altura: Number(el("est-chao-altura").value) || 0 };
+  return { contatos, chao };
+}
+
+el("est-aplicar-contato").addEventListener("click", async () => {
+  if (!e.arquivo || !e.clipe) return F.mensagem("Abra um personagem e escolha a animação.", "alerta");
+  const nome = e.clipe.name, botao = el("est-aplicar-contato");
+  const { contatos, chao } = pedidoDeContato();
+  botao.disabled = true;
+  F.calor(true);
+  el("est-contato-estado").textContent = "Corrigindo com o Kimodo e conferindo…";
+  try {
+    const r = await F.ferramenta("fix_contact", { arquivo: e.arquivo, animacoes: [nome], contatos, chao, original: true, corrigir: true, imagens: "nenhuma" });
+    const usados = (r.contato || []).find((x) => x.animacao === nome)?.intervalos || {};
+    await abrir(e.arquivo, nome);
+    // depois de abrir de novo: mostra os intervalos que a correção usou (achados sozinhos em listras)
+    c.intervalos = vazioDeContato();
+    for (const [m] of MEMBROS) for (const [a, b, , origem] of usados[m] || []) c.intervalos[m].push({ inicio: a - 1, fim: b - 1, origem: origem === "achado" ? "achado" : "pedido" });
+    pintarContato();
+    el("est-contato-estado").textContent = r.aprovado ? "Correção aplicada e aprovada pela régua." : `Correção aplicada; a régua ainda reprova: ${(r.reprovados || []).join(", ")}.`;
+    F.mensagem(r.aprovado ? "Contato corrigido e aprovado." : "Contato corrigido, mas a régua ainda reprova: veja as marcas vermelhas.", r.aprovado ? "ok" : "alerta");
+  } catch (err) {
+    el("est-contato-estado").textContent = "";
+    F.mensagem(err.message, "erro");
+  } finally {
+    botao.disabled = false;
+    F.calor(false);
+  }
+});
+
+el("est-capturar").addEventListener("click", async () => {
+  const personagem = e.arquivo || el("mov-personagem").value;
+  if (!personagem) return F.mensagem("Escolha o personagem que vai receber o movimento.", "alerta");
+  const video = await F.escolher("Vídeo de uma pessoa (câmera parada, até 60 s)");
+  if (!video) return;
+  const como = (video.split(/[\\/]/).pop() || "captura").replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "_").toLowerCase() || "captura";
+  F.calor(true);
+  el("est-contato-estado").textContent = "Capturando com o GEM-X (na placa leva minutos; no processador, bem mais)…";
+  try {
+    const r = await F.ferramenta("capture_motion", { video, nome: como, personagem, como });
+    await abrir(personagem, como);
+    el("est-contato-estado").textContent = `Captura pronta: ${r.estatisticas?.quadros} quadros no ${r.estatisticas?.dispositivo === "cuda" ? "placa NVIDIA" : "processador"}. ${r.aprovado ? "Aprovada pela régua." : "A régua reprova: ajuste o contato e aplique de novo."}`;
+  } catch (err) {
+    el("est-contato-estado").textContent = "";
+    F.mensagem(err.message, "erro");
+  } finally {
+    F.calor(false);
+  }
+});
+el("est-video").addEventListener("loadedmetadata", sincronizarVideo);
+
 // ---------- ligações ----------
 el("est-abrir").addEventListener("click", () => {
   const arquivo = el("mov-personagem").value;
@@ -608,6 +830,7 @@ document.addEventListener("keydown", (ev) => {
 window.FornalhaEstudio = {
   abrir, marcar, irPara, selecionar: (n) => selecionar(e.porNome[n]), girar: girarPorBotao, trocarClipe: (n) => { el("est-animacao").value = n; trocarClipe(n); },
   estilo: aplicarEstilo, salvar,
+  contato: () => ({ intervalos: JSON.parse(JSON.stringify(c.intervalos)), video: !!c.video, pedido: pedidoDeContato() }),
   // medidas para conferir (teste de ponta a ponta: o que o estúdio mostra = o que o Blender grava)
   giroNoMundo: (n) => { const q = e.porNome[n].getWorldQuaternion(new THREE.Quaternion()); return [q.x, q.y, q.z, q.w]; },
   posicaoNaTela: (n) => { const p = e.porNome[n].getWorldPosition(new THREE.Vector3()).project(e.camera); const r = el("est-tela").getBoundingClientRect(); return [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height]; },

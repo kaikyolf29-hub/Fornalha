@@ -236,6 +236,12 @@ async fn gemx_de_mentira_captura_o_video_e_poe_no_personagem() {
     assert!(nomes.contains(&"andar_do_video"), "{nomes:?}");
     assert!(r["contato"].is_object(), "o Kimodo rodou depois de aplicar: {r}");
     assert_eq!(r["aprovado"], true, "a régua aprova a captura no personagem: {}", r["contato"]);
+    // o estúdio da janela acha o vídeo e os contatos pela animação, sem rodar a captura de novo
+    let indice: Value = serde_json::from_slice(&std::fs::read(raiz.join("Motion/video-gem-x/capturas.json")).unwrap()).unwrap();
+    assert_eq!(indice["andar"]["video"], "Motion/video-gem-x/andar.mp4", "{indice}");
+    assert_eq!(indice["andar"]["animacao"], "andar_do_video", "{indice}");
+    assert_eq!(indice["andar"]["personagem"], "Characters/aren/aren.glb", "{indice}");
+    assert!(raiz.join("Motion/video-gem-x/andar.mp4").is_file());
 
     let recibos = chamar(&f, "list_receipts", json!({})).await;
     let lista = recibos["recibos"].as_array().unwrap();

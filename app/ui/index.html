@@ -122,7 +122,8 @@
         <p class="nota" style="margin:0 0 12px">Veja a animação de qualquer ângulo, com os ossos (vermelho = reprovado pela régua), o rastro da mão, do pé e da ponta da arma e o chão em quadrados de 25 cm. Para ajustar: pare num quadro, escolha o osso e gire (o ajuste some suave nos quadros vizinhos). Gravar manda o Blender aplicar e conferir de novo; a IA faz o mesmo com show_motion e edit_motion.</p>
         <p class="nota" id="est-estado" style="margin:0 0 10px"></p>
         <div id="est-area" class="estudio" hidden>
-          <div class="est-palco"><canvas id="est-tela" tabindex="0" aria-label="Estúdio 3D: arraste para girar a câmera, roda para aproximar"></canvas>
+          <div class="est-palco" id="est-palco"><canvas id="est-tela" tabindex="0" aria-label="Estúdio 3D: arraste para girar a câmera, roda para aproximar"></canvas>
+            <video id="est-video" muted playsinline preload="auto" hidden aria-label="Vídeo da captura, no mesmo quadro do boneco"></video>
             <div class="est-legenda"><span style="--c:#ff7a1a">mão dir.</span><span style="--c:#2aa6ff">mão esq.</span><span style="--c:#f2d62a">pé dir.</span><span style="--c:#3ee06a">pé esq.</span><span style="--c:#fff">ponta da arma</span></div></div>
           <div class="est-lado">
             <label class="campo"><span>Animação</span><select id="est-animacao"></select></label>
@@ -150,6 +151,19 @@
             <button class="botao leve" id="est-proximo" title="Próximo quadro (→)">▶</button>
             <span id="est-quadro" class="mono est-quadro"></span>
             <select id="est-velocidade" aria-label="Velocidade"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+          </div>
+          <div class="est-contato">
+            <div class="titulo-painel"><h3>Contato de pé e mão</h3><button class="botao" id="est-capturar">Capturar de um vídeo…</button></div>
+            <p class="nota" style="margin:0 0 10px">Arraste numa faixa para marcar quando o pé ou a mão fica parado; clique num trecho para apagar. Pé sem nada marcado é achado sozinho (pé baixo e parado); mão marcada fica parada onde está (no chão, se marcar "no chão"). A correção (Kimodo, NVIDIA, no processador) parte sempre da captura original: dá para tentar de novo sem capturar outra vez. Captura de vídeo com o GEM-X precisa do aceite da licença da NVIDIA em Licenças e do modelo instalado em Máquina.</p>
+            <div id="est-faixas" class="est-faixas" aria-label="Linha do tempo do contato"></div>
+            <div class="est-chao">
+              <label class="campo"><span>Chão</span><select id="est-chao-tipo"><option value="plano">plano</option><option value="niveis">em níveis (degrau, rampa)</option></select></label>
+              <label class="campo" id="est-chao-plano"><span>Altura do chão (m)</span><input type="number" id="est-chao-altura" step="0.05" value="0"></label>
+              <label class="campo"><span>Mão marcada</span><select id="est-mao-chao"><option value="nao">fica parada onde está</option><option value="sim">encosta no chão</option></select></label>
+            </div>
+            <div id="est-chao-niveis" class="est-niveis" hidden><div id="est-niveis-lista"></div><button class="botao leve" id="est-nivel-mais">+ nível a partir do quadro atual</button></div>
+            <div class="acoes" style="margin:10px 0 0"><button class="botao quente" id="est-aplicar-contato">Aplicar correção</button>
+              <button class="botao leve" id="est-limpar-contato">Limpar marcas</button><span id="est-contato-estado" class="nota" style="margin:0"></span></div>
           </div>
           <div class="acoes est-rodape"><button class="botao" id="est-conferir">Conferir esta animação</button>
             <button class="botao" id="est-grande">Ver em quadros grandes (Blender)</button></div>

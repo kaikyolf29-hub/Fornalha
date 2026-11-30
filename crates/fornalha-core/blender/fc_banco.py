@@ -462,7 +462,10 @@ def gravar(rt, acao_fonte, nome, laco, quadros_fonte, no_lugar):
     desvios = _desvios(S, rt, quadros_fonte, no_lugar, laco)
     ad = T.animation_data or T.animation_data_create()
     velha = bpy.data.actions.get(nome)
-    if velha:
+    if velha is not None and velha == acao_fonte:
+        # a captura tem o mesmo nome da animação pedida (andar.bvh → "andar"): a fonte muda de nome
+        acao_fonte.name = nome + ".fonte"
+    elif velha:
         bpy.data.actions.remove(velha)
     act = bpy.data.actions.new(nome)
     act.use_fake_user = True

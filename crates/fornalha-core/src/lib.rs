@@ -11,6 +11,7 @@ pub mod api;
 pub mod apis;
 pub mod audio;
 pub mod bruto;
+pub mod captura;
 pub mod cerebro_api;
 pub mod codigo;
 pub mod comfyui;

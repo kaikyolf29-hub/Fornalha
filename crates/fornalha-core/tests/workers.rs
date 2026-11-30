@@ -83,7 +83,7 @@ fn sem_nada_instalado_nenhum_worker_aparece() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::under(tmp.path());
     let e = workers::estado(&paths);
-    assert_eq!(e.as_array().unwrap().len(), 3);
+    assert_eq!(e.as_array().unwrap().len(), 4);
     assert!(e.as_array().unwrap().iter().all(|w| w["instalado"] == false));
     assert!(workers::sem_dependencias(&paths).is_empty());
     assert_eq!(Worker::do_modelo("trellis2-1024-poucavram"), Some(Worker::Trellis2));
@@ -91,6 +91,8 @@ fn sem_nada_instalado_nenhum_worker_aparece() {
     assert_eq!(Worker::do_modelo("unirig"), Some(Worker::UniRig));
     assert_eq!(Worker::do_modelo("forja-3d"), None);
     assert_eq!(Worker::HyMotion.aceite(), Some("tencent-hunyuan"));
+    assert_eq!(Worker::do_modelo("gem-x"), Some(Worker::GemX));
+    assert_eq!(Worker::GemX.aceite(), Some("nvidia-gem-x"));
 }
 
 #[test]
@@ -195,6 +197,53 @@ async fn hymotion_de_mentira_vira_animacao_nova_no_esqueleto_padrao() {
     // uma animação da biblioteca pelo nome não precisa do HY-Motion
     let b = chamar(&f, "generate_animation", json!({"arquivo": "Characters/aren/aren.glb", "descricao": "andar"})).await;
     assert!(b["estatisticas"]["animacoes"].as_array().unwrap().iter().any(|a| a["nome"] == "andar"));
+}
+
+/// Captura por vídeo de ponta a ponta com um GEM-X de mentira (mesma interface do de verdade): sem o aceite
+/// da NVIDIA (só pela janela) a ferramenta recusa; com ele, o worker de verdade da Fornalha acha a pessoa por
+/// subtração de fundo (o YOLOX não comercial falha se for chamado), escreve o BVH no esqueleto SOMA com o
+/// recibo do modelo, o banco passa para o esqueleto de jogo, o Kimodo trava o pé nos contatos do vídeo e a
+/// régua do movimento aprova.
+#[tokio::test]
+async fn gemx_de_mentira_captura_o_video_e_poe_no_personagem() {
+    let tmp = tempfile::tempdir().unwrap();
+    let Some((f, py)) = fornalha(tmp.path()).await else { return };
+    instalar_falso(&f.paths, Worker::GemX, "gemx", &py);
+    let p = chamar(&f, "create_project", json!({"nome": "Capturas"})).await;
+    let raiz = PathBuf::from(p["raiz"].as_str().unwrap());
+    chamar(&f, "create_character", json!({"nome": "Aren", "conceito": false})).await;
+    std::fs::create_dir_all(raiz.join("Videos")).unwrap();
+    std::fs::write(raiz.join("Videos/andar.mp4"), b"video de mentira").unwrap();
+    let pedido = json!({"video": "Videos/andar.mp4", "personagem": "Characters/aren/aren.glb", "como": "andar_do_video"});
+
+    let err = f.chamar("capture_motion", pedido.clone(), "claude-code").await.unwrap_err();
+    assert_eq!(err.codigo, "precisa_aceite", "{}", err.mensagem);
+
+    f.definir_estudio(fornalha_core::config::Estudio { receita_anual_usd: None, licencas_aceitas: vec!["nvidia-gem-x".into()] }).unwrap();
+    let v = workers::verificar(&f.paths, Worker::GemX).await.unwrap();
+    assert_eq!(v["resultado"]["pronto"], true, "{v}");
+
+    let r = chamar(&f, "capture_motion", pedido).await;
+    eprintln!("capture_motion: {}", serde_json::to_string_pretty(&r).unwrap());
+    assert!(raiz.join("Motion/video-gem-x/andar.bvh").is_file());
+    assert!(raiz.join("Motion/video-gem-x/andar.contatos.json").is_file());
+    let recibo: Value = serde_json::from_slice(&std::fs::read(raiz.join("Motion/video-gem-x/recibo_do_video.json")).unwrap()).unwrap();
+    assert_eq!(recibo[0]["modelo"], "gem-x", "{recibo}");
+    assert_eq!(r["estatisticas"]["quadros"], 120);
+    assert_eq!(r["estatisticas"]["quadros_com_pessoa"], 120, "a subtração de fundo achou a pessoa em todos os quadros");
+    assert!(!r["contatos_do_video"]["pe_e"].as_array().unwrap().is_empty(), "{r}");
+    let nomes: Vec<&str> = r["aplicado"]["animacoes"].as_array().unwrap().iter().filter_map(|a| a["nome"].as_str()).collect();
+    assert!(nomes.contains(&"andar_do_video"), "{nomes:?}");
+    assert!(r["contato"].is_object(), "o Kimodo rodou depois de aplicar: {r}");
+    assert_eq!(r["aprovado"], true, "a régua aprova a captura no personagem: {}", r["contato"]);
+
+    let recibos = chamar(&f, "list_receipts", json!({})).await;
+    let lista = recibos["recibos"].as_array().unwrap();
+    assert!(lista.iter().any(|x| x["arquivo"] == "Motion/video-gem-x/andar.bvh" && x["modelo"]["id"] == "gem-x"), "{recibos}");
+    assert!(
+        lista.iter().any(|x| x["arquivo"] == "Characters/aren/aren.glb" && x["modelo"]["id"] == "kimodo-motion-correction"),
+        "{recibos}"
+    );
 }
 
 #[cfg(unix)]

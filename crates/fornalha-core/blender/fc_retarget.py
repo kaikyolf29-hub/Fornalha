@@ -60,10 +60,42 @@ for _L, _l in (("Left", "_l"), ("Right", "_r")):
                       f"{_L}Hip": "thigh" + _l, f"{_L}Knee": "calf" + _l, f"{_L}Ankle": "foot" + _l, f"{_L}Toe": "ball" + _l})
 
 
+# SOMA (NVIDIA, Apache-2.0): o esqueleto da captura por vídeo do GEM-X (77 juntas: Hips, Spine1, Spine2,
+# Chest, Neck1, Neck2, Head, perna em Leg/Shin/Foot/ToeBase)
+_SOMA = {"Hips": "pelvis", "Spine1": "spine_01", "Spine2": "spine_02", "Chest": "spine_03", "Neck1": "neck_01", "Head": "head"}
+for _L, _l in (("Left", "_l"), ("Right", "_r")):
+    _SOMA.update({f"{_L}Shoulder": "clavicle" + _l, f"{_L}Arm": "upperarm" + _l, f"{_L}ForeArm": "lowerarm" + _l, f"{_L}Hand": "hand" + _l,
+                  f"{_L}Leg": "thigh" + _l, f"{_L}Shin": "calf" + _l, f"{_L}Foot": "foot" + _l, f"{_L}ToeBase": "ball" + _l})
+
+
+def _mapa_soma(nomes):
+    """SOMA → esqueleto de jogo. Dedos: o polegar usa as três primeiras juntas; nos outros, com metacarpo
+    (cinco juntas numeradas, a última é a ponta), pula a primeira."""
+    mapa = {}
+    dedos = {}
+    for n in nomes:
+        curto = n.split(":")[-1]
+        if curto in _SOMA:
+            mapa[n] = _SOMA[curto]
+            continue
+        m = re.match(r"(Left|Right)Hand(Index|Middle|Ring|Pinky|Thumb)(\d)$", curto)
+        if m:
+            dedos.setdefault((m.group(1), m.group(2)), []).append((int(m.group(3)), n))
+    for (lado, dedo), lista in dedos.items():
+        lista.sort()
+        if dedo != "Thumb" and len(lista) >= 5:
+            lista = lista[1:]
+        for k, (_num, n) in enumerate(lista[:3]):
+            mapa[n] = f"{dedo.lower()}_0{k + 1}_{'l' if lado == 'Left' else 'r'}"
+    return mapa
+
+
 def mapa_do_esqueleto(nomes):
     """Mapa nome-da-fonte → nome do esqueleto de jogo, pelo conjunto de ossos (algumas convenções usam
     o mesmo nome para ossos diferentes, como "Spine")."""
     curtos = {n.split(":")[-1] for n in nomes}
+    if "LeftShin" in curtos and "Chest" in curtos and "Hips" in curtos:
+        return _mapa_soma(nomes)
     if "ToSpine" in curtos and "LeftUpLeg" in curtos:
         return {n: _ACCAD[n.split(":")[-1]] for n in nomes if n.split(":")[-1] in _ACCAD}
     if "Chest2" in curtos and "LeftHip" in curtos:

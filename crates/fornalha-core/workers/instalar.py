@@ -1,6 +1,6 @@
-# Fornalha: instala um worker de placa (TRELLIS.2, UniRig ou HY-Motion) numa pasta
+# Fornalha: instala um worker de placa (TRELLIS.2, UniRig, HY-Motion ou GEM-X) numa pasta
 # só dele, com ambiente Python próprio. Não instala o nvdiffrast nem o nvdiffrec.
-#   python instalar.py <trellis2|unirig|hy-motion> <pasta> [--pular-pesos]
+#   python instalar.py <trellis2|unirig|hy-motion|gem-x> <pasta> [--pular-pesos]
 # Escreve o progresso em <pasta>/instalacao.log e, no fim, <pasta>/instalacao.json.
 import json
 import os
@@ -34,6 +34,23 @@ WORKERS = {
         "pip": ["huggingface_hub", "numpy<2.3"],
         "requirements": "requirements.txt",
         "pesos": ("tencent/HY-Motion-1.0", os.path.join("ckpts", "tencent")),
+    },
+    # captura de movimento por vídeo (NVIDIA Open Model License, aceite pela janela). Roda no processador
+    # (devagar) ou na placa NVIDIA. Sem o extra [video] do GEM-X: o detector YOLOX do HumanArt (pesquisa)
+    # não é baixado; a Fornalha acha a pessoa por subtração de fundo (gemx_fornalha.py).
+    "gem-x": {
+        "repo": "https://github.com/NVlabs/GEM-X.git",
+        "torch": ["torch>=2.10,<3"],
+        "indice_torch_cuda": "https://download.pytorch.org/whl/cu128",
+        "processador_ok": True,
+        "editavel": True,
+        "pip": ["huggingface_hub", "imageio-ffmpeg", "pyyaml"],
+        "arquivos_hf": [
+            ("nvidia/GEM-X", None, "weights", ["body_s240000.ckpt", "vitpose.pth", "motion_native77_e774_s292175.ckpt",
+                                              "motion_stats_raw.npz", "body_video_native77.yaml"]),
+            ("nvidia/SOMA-X", "v0.3.3", os.path.join("assets", "soma"),
+             ["SOMA_neutral.npz", "SOMA_template_rig.usda", "SOMA_procedural_transforms.json"]),
+        ],
     },
 }
 
@@ -72,7 +89,7 @@ class Instalador:
     def conferir(self):
         if shutil.which("git") is None:
             raise RuntimeError("precisa do Git instalado (git-scm.com)")
-        if shutil.which("nvidia-smi") is None:
+        if shutil.which("nvidia-smi") is None and not self.cfg.get("processador_ok"):
             raise RuntimeError("precisa de placa NVIDIA com o driver instalado (nvidia-smi não encontrado)")
         if self.cfg.get("precisa_nvcc") and shutil.which("nvcc") is None:
             raise RuntimeError("precisa do CUDA Toolkit 12.4 (nvcc) para compilar as extensões do modelo")
@@ -89,7 +106,15 @@ class Instalador:
         if not os.path.isfile(self.python):
             self.rodar([sys.executable, "-m", "venv", self.venv])
         self.pip(["pip", "wheel", "setuptools"])
-        self.pip(TORCH, "--index-url", INDICE_TORCH)
+        if self.cfg.get("torch"):
+            placa = shutil.which("nvidia-smi") is not None
+            indice = self.cfg["indice_torch_cuda"] if placa else "https://download.pytorch.org/whl/cpu"
+            self.etapa("PyTorch para a placa NVIDIA" if placa else "PyTorch para o processador (sem placa NVIDIA)")
+            self.pip(self.cfg["torch"], "--index-url", indice)
+        else:
+            self.pip(TORCH, "--index-url", INDICE_TORCH)
+        if self.cfg.get("editavel"):
+            self.rodar([self.python, "-m", "pip", "install", "-e", "."], cwd=self.repo)
         if self.cfg.get("requirements") and os.path.isfile(os.path.join(self.repo, self.cfg["requirements"])):
             self.rodar([self.python, "-m", "pip", "install", "-r", self.cfg["requirements"]], cwd=self.repo)
         self.pip(self.cfg.get("pip", []))
@@ -105,7 +130,19 @@ class Instalador:
                 "snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])"
             )
             self.rodar([self.python, "-c", codigo, repo_hf, os.path.join(self.repo, destino)])
-        self.rodar([self.python, "-c", "import torch; assert torch.cuda.is_available(), 'CUDA indisponível'; print(torch.cuda.get_device_name(0))"])
+        if self.cfg.get("arquivos_hf") and not pular_pesos:
+            codigo = (
+                "from huggingface_hub import hf_hub_download; import sys; "
+                "[hf_hub_download(repo_id=sys.argv[1], filename=a, revision=(sys.argv[2] or None), local_dir=sys.argv[3]) "
+                "for a in sys.argv[4:]]"
+            )
+            for repo_hf, revisao, destino, arquivos in self.cfg["arquivos_hf"]:
+                self.etapa(f"Baixando {', '.join(arquivos)} de {repo_hf}")
+                self.rodar([self.python, "-c", codigo, repo_hf, revisao or "", os.path.join(self.repo, destino), *arquivos])
+        if self.cfg.get("processador_ok"):
+            self.rodar([self.python, "-c", "import torch; print('CUDA' if torch.cuda.is_available() else 'processador', torch.__version__)"])
+        else:
+            self.rodar([self.python, "-c", "import torch; assert torch.cuda.is_available(), 'CUDA indisponível'; print(torch.cuda.get_device_name(0))"])
         info = {
             "worker": self.worker,
             "python": self.python,

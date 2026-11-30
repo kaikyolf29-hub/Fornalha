@@ -3,7 +3,9 @@
 //! - TRELLIS.2: imagem de conceito → malha alta com cor por vértice (sem o
 //!   nvdiffrast; a textura é assada depois no Blender);
 //! - UniRig: esqueleto e pesos para criaturas que não são humanoides;
-//! - HY-Motion: texto → movimento (SMPL), aplicado no esqueleto padrão no Blender.
+//! - HY-Motion: texto → movimento (SMPL), aplicado no esqueleto padrão no Blender;
+//! - GEM-X + SOMA-X (NVIDIA): vídeo de uma pessoa → movimento (BVH no esqueleto SOMA), que o
+//!   banco de movimento passa para o esqueleto de jogo. Roda também no processador, devagar.
 //!
 //! O protocolo é o mesmo da Forja: `python <worker>.py tarefa.json resultado.json`.
 //! Sem a placa ou sem o worker instalado, a Fornalha usa a alternativa que roda
@@ -19,12 +21,13 @@ use crate::erro::{Erro, Resultado};
 use crate::externas;
 use crate::paths::Paths;
 
-const SCRIPTS: [(&str, &str); 8] = [
+const SCRIPTS: [(&str, &str); 9] = [
     ("fw_comum.py", include_str!("../workers/fw_comum.py")),
     ("api_3d.py", include_str!("../workers/api_3d.py")),
     ("trellis2_fornalha.py", include_str!("../workers/trellis2_fornalha.py")),
     ("unirig_fornalha.py", include_str!("../workers/unirig_fornalha.py")),
     ("hymotion_fornalha.py", include_str!("../workers/hymotion_fornalha.py")),
+    ("gemx_fornalha.py", include_str!("../workers/gemx_fornalha.py")),
     ("pacotes.py", include_str!("../workers/pacotes.py")),
     ("instalar_comfyui.py", include_str!("../workers/instalar_comfyui.py")),
     ("instalar.py", include_str!("../workers/instalar.py")),
@@ -36,16 +39,18 @@ pub enum Worker {
     Trellis2,
     UniRig,
     HyMotion,
+    GemX,
 }
 
 impl Worker {
-    pub const TODOS: [Worker; 3] = [Worker::Trellis2, Worker::UniRig, Worker::HyMotion];
+    pub const TODOS: [Worker; 4] = [Worker::Trellis2, Worker::UniRig, Worker::HyMotion, Worker::GemX];
 
     pub fn id(self) -> &'static str {
         match self {
             Worker::Trellis2 => "trellis2",
             Worker::UniRig => "unirig",
             Worker::HyMotion => "hy-motion",
+            Worker::GemX => "gem-x",
         }
     }
 
@@ -54,6 +59,7 @@ impl Worker {
             Worker::Trellis2 => "TRELLIS.2 (3D da imagem de conceito)",
             Worker::UniRig => "UniRig (esqueleto para criaturas)",
             Worker::HyMotion => "HY-Motion (movimento a partir do texto)",
+            Worker::GemX => "GEM-X (captura de movimento por vídeo, NVIDIA)",
         }
     }
 
@@ -69,6 +75,8 @@ impl Worker {
             Some(Worker::UniRig)
         } else if modelo.starts_with("hy-motion") {
             Some(Worker::HyMotion)
+        } else if modelo == "gem-x" {
+            Some(Worker::GemX)
         } else {
             None
         }
@@ -79,6 +87,7 @@ impl Worker {
             Worker::Trellis2 => "trellis2_fornalha.py",
             Worker::UniRig => "unirig_fornalha.py",
             Worker::HyMotion => "hymotion_fornalha.py",
+            Worker::GemX => "gemx_fornalha.py",
         }
     }
 
@@ -86,6 +95,7 @@ impl Worker {
     pub fn aceite(self) -> Option<&'static str> {
         match self {
             Worker::HyMotion => Some("tencent-hunyuan"),
+            Worker::GemX => Some("nvidia-gem-x"),
             _ => None,
         }
     }
@@ -245,6 +255,14 @@ pub async fn verificar(paths: &Paths, w: Worker) -> Resultado<Value> {
                 ));
             }
             json!({"ok": true, "cuda": true})
+        }
+        // a captura por vídeo roda também no processador: confere os arquivos e diz se achou a placa
+        Worker::GemX => {
+            let r = rodar(paths, w, &inst, &json!({"tarefa": "verificar"}), Duration::from_secs(600)).await?;
+            if r["pronto"] != true {
+                return Err(Erro::novo("worker_incompleto", format!("Faltam arquivos do GEM-X: {}", r["faltam"])));
+            }
+            r
         }
     };
     inst.sem = if r["sem_nvdiffrast"] == true { vec!["nvdiffrast".into()] } else { vec![] };

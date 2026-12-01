@@ -42,7 +42,7 @@ pub struct Download {
 
 pub const BLENDER_VERSAO: &str = "5.3.0";
 pub const GODOT_VERSAO: &str = "4.6.1";
-pub const ERETHEA_VERSAO: &str = "4.8.0-beta.2";
+pub const ERETHEA_VERSAO: &str = "4.8.0-beta.3";
 
 /// O download do programa para o sistema (a Erethea só no Windows: é o build público que existe).
 pub fn download(programa: Programa, windows: bool) -> Option<Download> {
@@ -93,16 +93,17 @@ pub fn download(programa: Programa, windows: bool) -> Option<Download> {
             ),
             tamanho: "≈ 70 MB",
         },
-        // 4.8.0-beta.2 (29/11/2026): o pacote de IA do MCP do editor (run_script com desfazer, create_animation,
-        // check_scene, take_screenshot com save_to), reflexos e o editor em português. O número segue o da
+        // 4.8.0-beta.3 (30/11/2026): o logo novo (o mascote em pixel art) sobre a beta.2 de 29/11, que trouxe o
+        // pacote de IA do MCP do editor (run_script com desfazer, create_animation, check_scene, take_screenshot
+        // com save_to), reflexos e o editor em português. O número segue o da
         // Godot em que ela se baseia (decisão do criador). SHA-256 do arquivo baixado da release, conferido no CI
         (Programa::Erethea, true) => Download {
             programa,
             versao: ERETHEA_VERSAO,
-            url: "https://github.com/kaikyolf29-hub/-Erethea-Engine/releases/download/v4.8.0-beta.2/erethea-setup-x86_64.exe",
+            url: "https://github.com/kaikyolf29-hub/-Erethea-Engine/releases/download/v4.8.0-beta.3/erethea-setup-x86_64.exe",
             espelhos: &[],
             arquivo: "erethea-setup-x86_64.exe",
-            soma: Soma::Sha256("e766a2ac694613657664f08de29d097bb919c8b2b463fcd42dbc46161d8f9ea4"),
+            soma: Soma::Sha256("a98a64f83d35586cffbe97bee0eeb68982902dfffeb40a199c5c24979d73b427"),
             tamanho: "≈ 100 MB",
         },
         (Programa::Erethea, false) => return None,

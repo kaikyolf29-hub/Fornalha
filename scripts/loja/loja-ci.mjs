@@ -70,7 +70,7 @@ if (acao === "enviar") {
   }
   process.exit(1);
 } else if (acao === "publicar") {
-  const r = await chamar("/ci/publicar", { commit, versao: a || "0.1.3 acesso antecipado" });
+  const r = await chamar("/ci/publicar", { commit, versao: a || "0.1.4 acesso antecipado" });
   console.log(`A loja agora entrega a versão "${r.publicada}" (${commit}):`, JSON.stringify(r.arquivos));
 } else {
   console.error("uso: loja-ci.mjs enviar <sistema> <arquivo> | publicar <versão>");

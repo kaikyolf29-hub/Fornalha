@@ -1315,3 +1315,11 @@ os do Linux instalados e enviou os quatro para a loja; o "Publicar na loja" resp
 R2). Daqui da sessão o site não abre (bloqueado pela rede dela), então não baixei os arquivos para conferir o SHA-256
 como na 0.1.2: vale abrir a loja e conferir que mostra a 0.1.3. Recado da Erethea: PR #74 no repositório dela
 (só o `HANDOFF.md`, CI verde), esperando o merge pela sessão da Erethea ou pelo criador.
+
+### Versão 0.1.4 (01/12): Fornalha e Erethea juntas na 4.8.0-beta.3
+A Erethea lançou a `v4.8.0-beta.3` em 30/11 (22:47 UTC; logo novo, o mascote em pixel art, sobre a beta.2; nada muda
+no MCP nem nos argumentos) depois que a 0.1.3 já apontava para a beta.2. Pedido do criador em 01/12 ("Ele já fez o
+instalador novo já"): o botão "Baixar a Erethea" passa para a beta.3 (`ERETHEA_VERSAO` e a soma SHA-256
+`a98a64f8…b427` do digest da release, conferida também pelo passo do CI que compara com a release) e a Fornalha sobe
+para 0.1.4. Aqui: fmt, clippy -D warnings, cargo test --workspace e o teste do MCP verdes. Publicação como na 0.1.3:
+CI verde, avanço do ramo principal (site) e Instaladores com "publicar_na_loja". O resultado fica anotado abaixo.

@@ -99,4 +99,6 @@ antes de pôr no instalador.
   altura); "Aplicar correção" roda só o Kimodo sobre a captura original, sem rodar o vídeo de novo.
 - **Provas**: testes do núcleo (Kimodo em Rust), teste do Blender no CI (pé escorregando corrigido e aprovado pela
   régua), teste com um GEM-X de mentira (`tests/workers_falsos/gemx`) que passa pela cadeia inteira, e a medição do
-  GEM-X de verdade no processador do CI (workflow "Captura por vídeo"; o tempo está no ESTADO.md).
+  GEM-X de verdade no processador do CI (workflow "Captura por vídeo"): 10 s de vídeo em ~2125 s (7,1 s por
+  quadro, 4 núcleos), pessoa em 300 de 300 quadros, e a régua aprova o andar no personagem. Funciona sem placa,
+  mas devagar; na placa NVIDIA o autor mediu ~104 s para 10 s (RTX 5090), ainda não provado numa placa nossa.

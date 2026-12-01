@@ -248,6 +248,20 @@ Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a 
       (≈ 15 dias); faça o mesmo no arquivo %LOCALAPPDATA%\fornalha\.fornalha-inicio. Abra: gerar um conceito mostra
       "A versão de teste acabou" com Comprar e Ativar; abrir projetos e a galeria continua livre.
 
+## 9j. Correção de contato, captura por vídeo e estúdio de movimento (novo em 30/11, versão 0.1.3)
+- [ ] Num personagem com animação (o andar do banco, por exemplo), estação Movimento → Estúdio 3D → abra a
+      animação: aparecem as faixas de contato (pé esquerdo, pé direito, mão esquerda, mão direita). Arraste numa
+      faixa para marcar um trecho e clique num trecho para apagar.
+- [ ] Escolha chão "Plano" (ou "Em níveis", com de/até o quadro e a altura) → **Aplicar correção**: o pé para de
+      escorregar e a régua mostra o resultado. Aplicar de novo com outros trechos parte da captura original.
+- [ ] Licenças → aceitar "GEM-X e SOMA-X (NVIDIA)" → Modelos de placa → instalar a captura por vídeo (no seu PC,
+      sem CUDA, roda no processador: leva minutos por segundo de vídeo; no CI, 10 s de vídeo levaram ~35 min).
+- [ ] Grave 3 a 5 s de você andando, celular parado no tripé ou apoiado, corpo inteiro no quadro (e, se puder,
+      uma foto do lugar vazio). Estúdio → **Capturar de um vídeo…** → escolha o vídeo → o vídeo aparece ao lado
+      do boneco, no mesmo quadro, e a animação nova entra no personagem. Me diga o tempo e se ficou parecido.
+- [ ] Num projeto comercial, `import_motion` com fonte "video" e modelo "gvhmr" tem de ser bloqueado; num
+      projeto de estudo, liberado com aviso.
+
 ## 10. Leve em repouso
 Feche a janela, espere 1 minuto e veja no Gerenciador de Tarefas a memória do `fornalha.exe`.
 Meta de referência (a do Ignis): perto de 60 MB e processador perto de 0%. Me diga o número.

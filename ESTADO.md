@@ -1244,3 +1244,65 @@ FlowHMR, VGGT-Omega e outros) e não entra. O caminho comercial achado é o **GE
 Open Model License; feito para placa NVIDIA, medir no processador do CI) e a correção de contato **Kimodo
 MotionCorrection** (Apache-2.0, processador), que melhora também as capturas que a Fornalha já tem. Nada
 implementado ainda.
+
+### Issue #4: correção de contato, captura por vídeo e estúdio de movimento (30/11)
+Pedido do criador (issue #4), na ordem a → d, no ramo `claude/project-thread-pnwumq`. Licenças conferidas de novo
+nas páginas em 30/11 e registradas no `manifest/modelos.json` (`kimodo-motion-correction`, `gem-x` com o aceite
+`nvidia-gem-x`, `captura-video-nao-comercial` bloqueada em projeto comercial). Nada de SMPL, SMPL-X, SMPL-H,
+MANO, ExMR, GVHMR, FlowHMR ou VGGT-Omega; do RGB MoCap só a ideia da tela (nenhum código dele).
+
+**Feito**
+- **a) `fix_contact`**: o Kimodo MotionCorrection (NVIDIA, Apache-2.0) compilado no núcleo (`build.rs` + Eigen
+  MPL 2.0). Trava pé e mão no chão por intervalo (achados sozinhos ou pedidos), chão plano ou em níveis; guarda
+  a captura original e corrige de novo a partir dela. Serve para as capturas do banco e para o que o
+  `edit_motion` mexe. Recibo `kimodo-motion-correction`.
+- **b) Fonte `video` no `import_motion`** com o modelo no recibo (`recibo_do_video.json`): modelo não comercial ou
+  desconhecido é bloqueado em projeto comercial e liberado para estudo.
+- **c) `capture_motion`**: GEM-X + SOMA-X (NVIDIA Open Model License) num processo à parte
+  (`workers/gemx_fornalha.py`), instalado pela janela depois do aceite (instalador `instalar.py gem-x`, CPU ou
+  CUDA). O detector YOLOX do GEM-X (treinado em dados de pesquisa) não é baixado: a pessoa é achada por
+  subtração de fundo (câmera parada; com a pessoa quase parada no lugar, mandar a foto do lugar vazio em
+  `fundo`). O BVH (esqueleto SOMA) vai para `Motion/video-gem-x/`, passa pelo banco para o esqueleto do
+  personagem (**fornalha-jogo-1 e agora também fornalha-forja-1**), o Kimodo trava o pé nos contatos que o
+  GEM-X previu e a régua confere.
+- **d) Estúdio de movimento** (estação Movimento → Estúdio 3D): vídeo da captura ao lado do boneco no mesmo
+  quadro, faixas de contato (pés e mãos) para arrastar e apagar, chão plano ou em níveis e "Aplicar correção"
+  (só o Kimodo, sem rodar a captura de novo); "Capturar de um vídeo…" chama o `capture_motion`.
+- Consertos que o CI achou: o Kimodo travava a ponta do pé na altura do descanso e girava o pé ~65° (agora
+  trava na altura do chão da própria captura); a captura que fica flutuando no corpo de pernas mais curtas
+  desce ao chão (régua); se os contatos do vídeo deixarem o pé escorregando, o `capture_motion` corrige de
+  novo com os apoios que a régua acha; o banco não passava captura nenhuma para o personagem da Forja (0 ossos
+  reconhecidos), a régua contava o cano da bota como pé, e a segunda correção não achava a original guardada
+  (nome do arquivo diferente entre o Rust e o Blender).
+- Avisos: Kimodo (Apache-2.0) e Eigen (MPL 2.0) na página de licenças do instalador e do site; GEM-X, SOMA-X e
+  DINOv3 no AVISOS.md. Guia da IA com `fix_contact` e `capture_motion`. Texto do site: 52 ferramentas (só a
+  fonte; o site não foi publicado).
+
+**Provado**
+- Testes do núcleo (Kimodo em Rust, recibo do vídeo, índice das capturas), `cargo test --workspace`, clippy e o
+  teste do MCP (`testes/mcp-e2e`, 52 ferramentas) verdes; CI completo verde no Windows e no Linux (gerações de
+  verdade incluídas) no commit 5670c15.
+- Blender 5.3.0 (o do botão da Fornalha), no CI e aqui: pé escorregando 22 cm → 0 depois do Kimodo, e o `check_motion` aprova; corrigir de novo com a
+  mão presa parte da original (teste `correcao_de_contato_trava_o_pe_que_escorrega`).
+- Cadeia inteira com um GEM-X de mentira (`tests/workers_falsos/gemx`): aceite pela janela exigido, BVH SOMA,
+  banco, Kimodo, régua e recibos.
+- GEM-X de verdade no processador do CI (Linux, 4 núcleos): instalação pelo instalador da Fornalha em ~110 s; um vídeo de 10 s (300
+  quadros) do humano da Forja andando no lugar, renderizado pelo Blender 5.3.0, foi capturado em ~2125 s no
+  worker (7,1 s por quadro; a maior parte é a leitura 2D das juntas, ~1240 s) e ~2230 s com o banco, o Kimodo
+  e a régua. Pessoa achada em 300 de 300 quadros (com a foto do lugar vazio), movimento no esqueleto
+  fornalha-jogo-1, pé escorregando 2,7 cm no máximo e **a régua aprova** (workflow "Captura por vídeo",
+  commit 5670c15). Conclusão: no processador funciona, mas é lento (cerca de 3,5 minutos por segundo de
+  vídeo nesse processador de 4 núcleos); para uso de verdade, placa NVIDIA.
+
+**Falta provar no PC do criador**
+- O GEM-X numa placa NVIDIA (o autor mediu ~104 s para 10 s de vídeo na RTX 5090). Não dizer que funciona antes.
+- Captura de um vídeo de verdade (gente de verdade, celular parado) e o estúdio na janela com esse vídeo.
+- No PC atual (RX 580, sem CUDA) o GEM-X só roda no processador: deve ficar perto do medido no CI (minutos por segundo de vídeo, dependendo
+  dos núcleos). Medir lá com um vídeo curto.
+
+**Versão 0.1.3** ("sim" do criador em 30/11, 21:11 de Brasília, para instalador, site e loja): número 0.1.2 → 0.1.3
+(Cargo.toml, tauri.conf.json, padrões do Instaladores e do loja-ci). Publicação: junta no ramo principal (o site sai
+sozinho pela Cloudflare) e Instaladores com "publicar_na_loja" depois do CI verde. O resultado fica anotado abaixo.
+
+**Engine:** recado para a Erethea (o que mudou e os arquivos novos de captura; nada quebra do lado dela) no
+`HANDOFF.md` do repositório dela, por pull request.

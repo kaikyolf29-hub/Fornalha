@@ -1032,7 +1032,8 @@ function pintarModelosDePlaca(cuda) {
   const py = (estado && estado.python) || {};
   pinta($("modelos-placa"), lista.map((m) => {
     const semLicenca = m.aceite && !aceitas.includes(m.aceite);
-    const falta = !cuda ? "Precisa de placa NVIDIA (CUDA)." : semLicenca ? "Aceite a licença do modelo em Licenças antes de instalar."
+    const semPlaca = !cuda && !m.processador_ok;
+    const falta = semPlaca ? "Precisa de placa NVIDIA (CUDA)." : semLicenca ? "Aceite a licença do modelo em Licenças antes de instalar."
       : !py.sistema ? "Precisa do Python 3.10+ (em Programas, acima)." : "";
     const ultima = m.log && m.log.length ? m.log[m.log.length - 1] : "";
     return linhaInstalavel({
@@ -1040,8 +1041,8 @@ function pintarModelosDePlaca(cuda) {
       erro: !m.instalando && !m.instalado && ultima.includes("ERRO") ? ultima : "",
       detalhePronto: m.verificado ? (m.sem.includes("nvdiffrast") ? "Verificado (sem o nvdiffrast)" : "Verificado com uma geração de teste") : "Falta verificar com uma geração de teste",
       acaoPronto: m.verificado ? "" : `<button class="botao" data-modelo="${esc(m.id)}" data-acao="verificar">Verificar</button>`,
-      falta, faltaAcao: semLicenca && cuda ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
-      rotulo: "Instalar", botao: `data-modelo="${esc(m.id)}" data-acao="instalar"`, rotuloTrabalhando: "Instalando…",
+      falta, faltaAcao: semLicenca && !semPlaca ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
+      rotulo: !cuda && m.processador_ok ? "Instalar (no processador, devagar)" : "Instalar", botao: `data-modelo="${esc(m.id)}" data-acao="instalar"`, rotuloTrabalhando: "Instalando…",
     });
   }).join(""));
 }

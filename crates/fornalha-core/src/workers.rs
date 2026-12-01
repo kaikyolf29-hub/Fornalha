@@ -91,6 +91,11 @@ impl Worker {
         }
     }
 
+    /// Roda também sem placa NVIDIA (no processador, bem mais devagar).
+    pub fn processador_ok(self) -> bool {
+        matches!(self, Worker::GemX)
+    }
+
     /// Grupo de licença que a pessoa precisa aceitar na janela antes de instalar.
     pub fn aceite(self) -> Option<&'static str> {
         match self {
@@ -564,6 +569,7 @@ pub fn estado(paths: &Paths) -> Value {
                 "sem": inst.as_ref().map(|i| i.sem.clone()).unwrap_or_default(),
                 "instalando": p.join("instalando").is_file(),
                 "aceite": w.aceite(),
+                "processador_ok": w.processador_ok(),
                 "log": final_do_log(&p.join("instalacao.log"), 6),
             })
         })

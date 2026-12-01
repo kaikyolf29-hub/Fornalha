@@ -1306,3 +1306,12 @@ sozinho pela Cloudflare) e Instaladores com "publicar_na_loja" depois do CI verd
 
 **Engine:** recado para a Erethea (o que mudou e os arquivos novos de captura; nada quebra do lado dela) no
 `HANDOFF.md` do repositório dela, por pull request.
+
+**Publicada (01/12, 02:50 UTC):** CI completo do aefdaca verde no Windows e no Linux (testes e gerações de verdade);
+o aefdaca foi juntado no `claude/eloquent-brahmagupta-75ilfh` (avanço direto), e a Cloudflare publicou o site
+(Workers Builds verde). O Instaladores com "publicar_na_loja" (rodada 46563117611) testou o instalador do Windows e
+os do Linux instalados e enviou os quatro para a loja; o "Publicar na loja" respondeu que a loja entrega
+"0.1.3 acesso antecipado" (commit aefdaca: `Fornalha_0.1.3_x64-setup.exe`, `.deb` e `.rpm` no Supabase, AppImage no
+R2). Daqui da sessão o site não abre (bloqueado pela rede dela), então não baixei os arquivos para conferir o SHA-256
+como na 0.1.2: vale abrir a loja e conferir que mostra a 0.1.3. Recado da Erethea: PR #74 no repositório dela
+(só o `HANDOFF.md`, CI verde), esperando o merge pela sessão da Erethea ou pelo criador.

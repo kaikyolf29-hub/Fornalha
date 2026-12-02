@@ -1,0 +1,4 @@
+{
+  "_sobre": "Chaves canceladas (compras reembolsadas). Vai dentro de cada versão do app, que não fala com a internet: a chave de uma compra daqui deixa de valer ao ativar e ao abrir. Guarda só o SHA-256 (hex) do código da compra (o campo c da chave), nunca o código. Atualize com: node scripts/loja/canceladas.mjs (a loja recusa publicar uma versão que não tenha todas).",
+  "sha256": []
+}

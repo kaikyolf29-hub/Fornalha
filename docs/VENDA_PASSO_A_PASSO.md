@@ -73,6 +73,19 @@ A loja está no modo real, então o teste é uma compra de verdade que você est
   inglês) → **Public business name** `HavocStar`, **Statement descriptor** `HAVOCSTAR`, **Shortened descriptor**
   `HAVOCSTAR` → enviar a logo nova em **Settings → Business → Branding** → **Save**. Nada na loja precisa mudar.
 
+## Reembolso e chave cancelada (pedido do criador em 02/12/2026)
+O app continua sem internet; a chave de uma compra reembolsada é cancelada assim:
+1. **Reembolso total na Stripe** → o aviso `charge.refunded` chega na função `loja`, que acha a compra pelo
+   `payment_intent` e marca `reembolsada_em`. A chave some de **Minha conta** e da página Obrigado.
+   Uma vez só, na Stripe (tela em inglês): **Developers → Webhooks** → o endpoint da `loja` → **Add events** →
+   `charge.refunded`. Sem isso, marque à mão (o agente faz pelo conector do Supabase).
+   Compra com cupom de 100% não tem pagamento: cancele à mão, se precisar.
+2. **Antes de cada versão**: `node scripts/loja/canceladas.mjs` atualiza
+   `crates/fornalha-core/manifest/chaves_canceladas.json` (só o SHA-256 do código da compra) → commit.
+   O job "Publicar na loja" é **recusado** se faltar alguma chave cancelada nesse arquivo.
+3. No app, essa versão não ativa a chave cancelada e desliga a que já estava ativada (aviso em Ajustes).
+   Quem não atualizar segue com a versão que já tinha: é o limite de não usar internet.
+
 ## Limites do plano grátis (para acompanhar)
 - **Storage do Supabase**: 1 GB no total, 50 MB por arquivo (o que passar disso vai sozinho para o R2, pelo Worker do site, até 100 MB) e 5 GB de download por mês (≈ 300 downloads de um
   instalador de 15 MB). Se o AppImage passar de 50 MB, ele não vai para a loja (o CI avisa) e ficam o .exe, o .deb e o

@@ -1,15 +1,19 @@
 // Função "loja" da Fornalha 3D (Supabase Edge Function, Deno). Publicada pelo conector; código no repositório.
 // Rotas (todas em https://<projeto>.supabase.co/functions/v1/loja/...):
-//   POST /stripe-webhook        ← Stripe (checkout.session.completed / async_payment_succeeded), assinatura conferida
+//   POST /stripe-webhook        ← Stripe (checkout.session.completed / async_payment_succeeded / charge.refunded), assinatura conferida
 //   GET  /compra?session_id=    página "obrigado": a chave daquela compra (o id da sessão é longo e só quem pagou tem)
 //   GET  /minhas-compras        "Minha conta": as chaves do e-mail de quem entrou (token do login do Supabase)
 //   GET  /versao                versão publicada, sistemas e a configuração pública do login
 //   GET  /baixar?so=windows     instalador da versão publicada (link assinado do Storage privado, 10 min)
+//   GET  /canceladas            chaves canceladas (compras reembolsadas), em SHA-256 do código da compra
 //   GET  /chave-publica         chave pública da loja (o app embute; cria o par na primeira vez)
 //   POST /ci/enviar             CI (token OIDC do GitHub): link para enviar um instalador ao Storage privado
 //   POST /ci/publicar           CI (token OIDC do GitHub): aponta a loja para uma compilação
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
-import { b64url, conferirAssinaturaStripe, registrarCompra, comprasDoEmail, emailDoLogin, ehDaFornalha, SISTEMAS } from "./loja.js";
+import {
+  b64url, conferirAssinaturaStripe, registrarCompra, comprasDoEmail, emailDoLogin, ehDaFornalha, SISTEMAS,
+  marcarReembolso, chavesCanceladas, canceladasQueFaltam,
+} from "./loja.js";
 
 const URL_SUPABASE = Deno.env.get("SUPABASE_URL")!;
 const SERVICO = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -96,6 +100,7 @@ async function conferirCI(req: Request) {
 }
 
 const COMMIT = /^[0-9a-f]{40}$/;
+const ARQUIVO_CANCELADAS = "crates/fornalha-core/manifest/chaves_canceladas.json";
 const NOME_ARQUIVO = /^[A-Za-z0-9._-]{1,120}$/;
 
 async function rota(req: Request, caminho: string, url: URL): Promise<Response> {
@@ -115,14 +120,20 @@ async function rota(req: Request, caminho: string, url: URL): Promise<Response> 
       const { privada } = await parDeChaves();
       await registrarCompra(envDaLoja(privada), s);
     }
+    if (ev.type === "charge.refunded") {
+      // só marca se o pagamento for de uma compra da Fornalha (a busca é pelo payment_intent guardado na compra)
+      const marcadas = await marcarReembolso(envDaLoja(""), ev.data.object);
+      return new Response(marcadas.length ? "reembolso registrado" : "nada a marcar");
+    }
     return new Response("ok");
   }
 
   if (caminho === "/compra" && req.method === "GET") {
     const id = url.searchParams.get("session_id") || "";
     if (!/^cs_(test|live)_[A-Za-z0-9]+$/.test(id)) return json({ erro: "sessão inválida" }, 400);
-    const r = await rest("GET", `compras?select=chave,email&stripe_sessao=eq.${id}`);
+    const r = await rest("GET", `compras?select=chave,email,reembolsada_em&stripe_sessao=eq.${id}`);
     if (!r || !r[0]) return json({ pago: false });
+    if (r[0].reembolsada_em) return json({ pago: false, reembolsada: true });
     const v = await versaoAtual();
     return json({ pago: true, chave: r[0].chave, email: r[0].email, versao: v && v.versao, sistemas: v ? Object.keys(v.arquivos || {}) : [] });
   }
@@ -157,6 +168,10 @@ async function rota(req: Request, caminho: string, url: URL): Promise<Response> 
     if (!arq) return new Response("Ainda não há versão publicada para este sistema. / No published version for this system yet.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
     if (arq.startsWith("r2:")) return Response.redirect(`${SITE}/r2/baixar/${arq.slice(3)}`, 302);
     return Response.redirect(await assinarDownload(arq, arq.split("/").pop()!), 302);
+  }
+
+  if (caminho === "/canceladas" && req.method === "GET") {
+    return json({ sha256: await chavesCanceladas(envDaLoja("")) });
   }
 
   if (caminho === "/chave-publica" && req.method === "GET") {
@@ -195,6 +210,18 @@ async function rota(req: Request, caminho: string, url: URL): Promise<Response> 
     if (!COMMIT.test(commit) || typeof versao !== "string" || versao.length > 80) return json({ erro: "dados inválidos" }, 400);
     const arqs = await rest("GET", `arquivos?select=sistema,caminho,sha256&commit=eq.${commit}`);
     if (!arqs || !arqs.length) return json({ erro: "nenhum instalador dessa compilação" }, 404);
+    // a versão nova precisa levar todas as chaves canceladas (compras reembolsadas) dentro do app
+    const naLoja = await chavesCanceladas(envDaLoja(""));
+    if (naLoja.length) {
+      const r = await fetch(`https://raw.githubusercontent.com/${REPOSITORIO}/${commit}/${ARQUIVO_CANCELADAS}`);
+      const arquivo = r.ok ? await r.json().catch(() => null) : null;
+      const faltam = canceladasQueFaltam(naLoja, arquivo);
+      if (faltam.length) {
+        return json({
+          erro: `faltam ${faltam.length} chave(s) cancelada(s) em ${ARQUIVO_CANCELADAS} desta compilação: rode "node scripts/loja/canceladas.mjs", faça o commit e gere de novo`,
+        }, 409);
+      }
+    }
     const arquivos: Record<string, string> = {};
     const somas: Record<string, string> = {};
     for (const a of arqs) { arquivos[a.sistema] = a.caminho; somas[a.sistema] = a.sha256; }

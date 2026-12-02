@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { conferirAssinaturaStripe, gerarChave, conferirChave, b64url, registrarCompra, dataDe, ehDaFornalha, LINKS_DA_FORNALHA, URL_COMPRA } from "../lib/loja.js";
+import { conferirAssinaturaStripe, gerarChave, conferirChave, b64url, registrarCompra, dataDe, ehDaFornalha, LINKS_DA_FORNALHA, URL_COMPRA, marcarReembolso, hashDaCompra, chavesCanceladas, canceladasQueFaltam } from "../lib/loja.js";
 
 async function parDeChaves() {
   const k = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -89,4 +89,44 @@ test("o site aponta o botão Comprar para os links da Fornalha", async () => {
   const en = readFileSync(new URL("../publico/en/index.html", import.meta.url), "utf8");
   assert.ok(pt.includes(URL_COMPRA.pt) && !pt.includes(URL_COMPRA.en));
   assert.ok(en.includes(URL_COMPRA.en) && !en.includes(URL_COMPRA.pt));
+});
+
+test("a compra guarda o payment_intent (o aviso de reembolso da Stripe só traz ele)", async () => {
+  const { privada } = await parDeChaves();
+  const chamadas = [];
+  globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); return new Response(null, { status: 201 }); };
+  const env = { CHAVE_PRIVADA_ASSINATURA: privada, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
+  await registrarCompra(env, { id: "cs_live_pi", payment_link: LINKS_DA_FORNALHA[0], payment_status: "paid", created: 1_800_000_000, customer_details: { email: "a@b.com" }, payment_intent: "pi_123" });
+  assert.equal(JSON.parse(chamadas[0].op.body)[0].payment_intent, "pi_123");
+});
+
+test("reembolso total marca a compra; parcial ou sem pagamento não mexe em nada", async () => {
+  const chamadas = [];
+  globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); return new Response(JSON.stringify([{ stripe_sessao: "cs_live_pi" }]), { status: 200 }); };
+  const env = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
+  assert.deepEqual(await marcarReembolso(env, { refunded: false, payment_intent: "pi_123", amount_refunded: 100 }), []);
+  assert.deepEqual(await marcarReembolso(env, { refunded: true }), []);
+  assert.equal(chamadas.length, 0);
+  const r = await marcarReembolso(env, { refunded: true, payment_intent: "pi_123" }, new Date("2026-12-02T21:00:00Z"));
+  assert.equal(r.length, 1);
+  assert.equal(chamadas[0].op.method, "PATCH");
+  assert.match(chamadas[0].url, /compras\?payment_intent=eq.pi_123&reembolsada_em=is.null$/);
+  assert.deepEqual(JSON.parse(chamadas[0].op.body), { reembolsada_em: "2026-12-02T21:00:00.000Z" });
+});
+
+test("lista de canceladas: hash do código da compra, igual ao do app em Rust", async () => {
+  // o mesmo valor está no teste do Rust (acesso.rs, compra_reembolsada_deixa_de_valer)
+  assert.equal(await hashDaCompra("cs_test_1"), "af6c79c37d53115a18f373f0ba34d6c55c8ae6335979dc10346318fad9b36f6b");
+  globalThis.fetch = async () => new Response(JSON.stringify([{ stripe_sessao: "cs_test_1" }, { stripe_sessao: "cs_test_1" }]), { status: 200 });
+  const lista = await chavesCanceladas({ SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" });
+  assert.deepEqual(lista, [await hashDaCompra("cs_test_1")]);
+  assert.deepEqual(canceladasQueFaltam(lista, { sha256: [] }), lista);
+  assert.deepEqual(canceladasQueFaltam(lista, null), lista);
+  assert.deepEqual(canceladasQueFaltam(lista, { sha256: lista.map((h) => h.toUpperCase()) }), []);
+});
+
+test("o arquivo de chaves canceladas do app tem o formato que a loja confere", () => {
+  const f = JSON.parse(readFileSync(new URL("../../crates/fornalha-core/manifest/chaves_canceladas.json", import.meta.url), "utf8"));
+  assert.ok(Array.isArray(f.sha256));
+  for (const h of f.sha256) assert.match(h, /^[0-9a-f]{64}$/);
 });

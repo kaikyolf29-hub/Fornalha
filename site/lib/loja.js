@@ -126,14 +126,44 @@ export async function registrarCompra(env, sessao) {
       moeda: sessao.currency,
       valor: sessao.amount_total,
       modo_real: !!sessao.livemode,
+      // liga a compra ao pagamento: o aviso de reembolso da Stripe (charge.refunded) só traz o payment_intent
+      payment_intent: sessao.payment_intent || null,
     }],
     { prefer: "resolution=ignore-duplicates,return=minimal" },
   );
   return { chave, email };
 }
 
+/**
+ * Reembolso total na Stripe (evento charge.refunded): marca a compra como reembolsada. A chave dela some de
+ * "Minha conta" e entra na lista de chaves canceladas que vai dentro de cada versão nova do app.
+ * Reembolso parcial não cancela. Devolve as compras marcadas (vazio se o pagamento não é de uma compra da Fornalha).
+ */
+export async function marcarReembolso(env, cobranca, agora = new Date()) {
+  if (!cobranca || !cobranca.refunded || !cobranca.payment_intent) return [];
+  const q = new URLSearchParams({ payment_intent: `eq.${cobranca.payment_intent}`, reembolsada_em: "is.null" });
+  return (await supabase(env, "PATCH", `compras?${q}`, { reembolsada_em: agora.toISOString() }, { prefer: "return=representation" })) || [];
+}
+
+/** SHA-256 (hex) do código da compra: é o que vai na lista de chaves canceladas (o código em si nunca sai). */
+export async function hashDaCompra(compra) {
+  return hex(await crypto.subtle.digest("SHA-256", enc.encode(String(compra))));
+}
+
+/** Lista de chaves canceladas (compras reembolsadas), em hash, sem repetição e em ordem. */
+export async function chavesCanceladas(env) {
+  const r = await supabase(env, "GET", "compras?select=stripe_sessao&reembolsada_em=not.is.null");
+  return [...new Set(await Promise.all((r || []).map((c) => hashDaCompra(c.stripe_sessao))))].sort();
+}
+
+/** Hashes cancelados na loja que faltam no arquivo do app (manifest/chaves_canceladas.json) de uma versão. */
+export function canceladasQueFaltam(naLoja, arquivo) {
+  const tem = new Set((arquivo && Array.isArray(arquivo.sha256) ? arquivo.sha256 : []).map((h) => String(h).toLowerCase()));
+  return naLoja.filter((h) => !tem.has(h));
+}
+
 export async function comprasDoEmail(env, email) {
-  const q = new URLSearchParams({ select: "stripe_sessao,email,chave,moeda,valor,criado_em", email: `eq.${email.toLowerCase()}`, order: "criado_em.desc" });
+  const q = new URLSearchParams({ select: "stripe_sessao,email,chave,moeda,valor,criado_em", email: `eq.${email.toLowerCase()}`, reembolsada_em: "is.null", order: "criado_em.desc" });
   return supabase(env, "GET", `compras?${q}`);
 }
 

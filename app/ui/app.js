@@ -1324,6 +1324,7 @@ function pintarAcesso(a) {
     t.textContent = "A versão de teste acabou. Compre ou cole a sua chave abaixo para continuar gerando; seus projetos continuam abertos.";
     $("acesso-comprar").hidden = false;
   }
+  if (acesso.chave_cancelada) t.textContent = "A chave guardada neste computador foi cancelada porque a compra foi reembolsada. " + t.textContent;
   if (!acesso.chave_publica_embutida && acesso.estado !== "ativada") t.textContent += " (Esta compilação não tem a chave pública da loja: a ativação só funciona no instalador do site.)";
 }
 function mostrarFimDoTeste(texto) {

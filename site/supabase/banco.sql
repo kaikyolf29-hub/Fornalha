@@ -13,6 +13,11 @@ create table if not exists public.compras (
   criado_em timestamptz not null default now()
 );
 create index if not exists compras_email on public.compras (lower(email));
+-- reembolso (02/12/2026, migração "compras_reembolso"): o aviso charge.refunded da Stripe acha a compra pelo
+-- payment_intent e marca reembolsada_em; a chave dela entra na lista de canceladas das versões novas
+alter table public.compras add column if not exists payment_intent text;
+alter table public.compras add column if not exists reembolsada_em timestamptz;
+create index if not exists compras_payment_intent on public.compras (payment_intent);
 alter table public.compras enable row level security;
 
 -- segredo do webhook da Stripe e o par de chaves de assinatura (a privada nunca sai daqui)

@@ -10,14 +10,21 @@
 //! - Depois dos 14 dias sem chave, só as ferramentas que **geram** param, com a mensagem e os botões
 //!   "Comprar" e "Ativar"; abrir projetos, ver a galeria e exportar continua livre.
 //!
+//! - **Chave cancelada** (compra reembolsada, pedido do criador em 02/12/2026): cada versão leva a lista
+//!   `manifest/chaves_canceladas.json` (SHA-256 do código da compra) e a chave de uma compra dessa lista deixa de
+//!   valer ao ativar e ao abrir. Continua sem internet; quem não atualizar segue com a versão que já tinha.
+//!
 //! Não é à prova de quem apaga arquivos ou compila o código: o criador aceitou isso (o código é público).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use base64::Engine;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::erro::{Erro, Resultado};
 use crate::paths::{read_json, write_json, Paths};
@@ -36,6 +43,32 @@ pub const CHAVE_PUBLICA: &str = match option_env!("FORNALHA_CHAVE_PUBLICA") {
     Some(c) => c,
     None => "wk8jlLq5ac1DS8KPsRnDS8HQacFK1vITpYjOzWp-BuU",
 };
+
+/// Chaves canceladas (compras reembolsadas) que vão dentro desta versão: SHA-256 (hex) do código da compra.
+/// A loja recusa publicar uma versão sem todas (`scripts/loja/canceladas.mjs` atualiza o arquivo).
+const CANCELADAS_JSON: &str = include_str!("../manifest/chaves_canceladas.json");
+
+/// Lê a lista de chaves canceladas (o JSON do manifesto).
+pub fn ler_canceladas(texto: &str) -> HashSet<String> {
+    serde_json::from_str::<Value>(texto)
+        .ok()
+        .and_then(|v| v["sha256"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|h| h.as_str().map(|h| h.trim().to_ascii_lowercase()))
+        .collect()
+}
+
+/// A lista que veio nesta versão.
+pub fn canceladas() -> &'static HashSet<String> {
+    static LISTA: OnceLock<HashSet<String>> = OnceLock::new();
+    LISTA.get_or_init(|| ler_canceladas(CANCELADAS_JSON))
+}
+
+/// SHA-256 (hex) do código da compra: é o que a lista guarda (igual ao `hashDaCompra` da loja).
+pub fn hash_da_compra(compra: &str) -> String {
+    Sha256::digest(compra.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
 
 /// Ferramentas que geram algo (param depois do teste sem chave). O resto (ver, abrir, organizar) segue livre.
 pub const FERRAMENTAS_QUE_GERAM: &[&str] = &[
@@ -120,8 +153,24 @@ pub fn ler_chave_publica(texto: &str) -> Option<VerifyingKey> {
     VerifyingKey::from_bytes(&bytes).ok()
 }
 
-/// Confere uma chave com a chave pública dada.
+/// Confere uma chave com a chave pública dada e com a lista de canceladas desta versão.
 pub fn conferir_chave(chave: &str, publica: &VerifyingKey) -> Resultado<DadosDaChave> {
+    conferir_chave_com(chave, publica, canceladas())
+}
+
+/// Confere a assinatura e se a compra não foi reembolsada (lista dada; nos testes vem uma de mentira).
+pub fn conferir_chave_com(chave: &str, publica: &VerifyingKey, canceladas: &HashSet<String>) -> Resultado<DadosDaChave> {
+    let d = conferir_assinatura(chave, publica)?;
+    if canceladas.contains(&hash_da_compra(&d.c)) {
+        return Err(Erro::novo(
+            "chave_cancelada",
+            "Esta chave foi cancelada porque a compra foi reembolsada. Se for engano, escreva para nós com o e-mail da compra.",
+        ));
+    }
+    Ok(d)
+}
+
+fn conferir_assinatura(chave: &str, publica: &VerifyingKey) -> Resultado<DadosDaChave> {
     let invalida = || Erro::novo("chave_invalida", "Esta chave não é válida. Confira se copiou inteira (começa com FORNALHA-).");
     let limpa: String = chave.chars().filter(|c| !c.is_whitespace()).collect();
     let corpo = limpa.strip_prefix("FORNALHA-").ok_or_else(invalida)?;
@@ -160,11 +209,13 @@ fn carregar(paths: &Paths, agora: u64) -> Guardado {
     g
 }
 
-fn montar(g: &Guardado, publica: Option<&VerifyingKey>) -> Value {
-    let ativada = match (&g.chave, publica) {
-        (Some(c), Some(p)) => conferir_chave(c, p).ok(),
+fn montar(g: &Guardado, publica: Option<&VerifyingKey>, lista: &HashSet<String>) -> Value {
+    let conferida = match (&g.chave, publica) {
+        (Some(c), Some(p)) => Some(conferir_chave_com(c, p, lista)),
         _ => None,
     };
+    let cancelada = matches!(&conferida, Some(Err(e)) if e.codigo == "chave_cancelada");
+    let ativada = conferida.and_then(|r| r.ok());
     let usados = g.ultimo_visto.saturating_sub(g.primeiro_uso);
     let restantes_seg = (DIAS_DE_TESTE * DIA).saturating_sub(usados);
     let dias_restantes = restantes_seg.div_ceil(DIA);
@@ -184,6 +235,7 @@ fn montar(g: &Guardado, publica: Option<&VerifyingKey>) -> Value {
         "email": ativada.as_ref().map(|d| d.e.clone()),
         "compra": ativada.as_ref().map(|d| d.c.clone()),
         "data_da_compra": ativada.as_ref().map(|d| d.d.clone()),
+        "chave_cancelada": cancelada,
         "chave_publica_embutida": publica.is_some(),
         "comprar": url_comprar(),
         "atualizacao": url_atualizacao(),
@@ -193,7 +245,12 @@ fn montar(g: &Guardado, publica: Option<&VerifyingKey>) -> Value {
 
 /// Situação com uma chave pública dada (testes) e a hora dada.
 pub fn situacao_com(paths: &Paths, publica: Option<&VerifyingKey>, agora: u64) -> Value {
-    montar(&carregar(paths, agora), publica)
+    situacao_com_canceladas(paths, publica, agora, canceladas())
+}
+
+/// Situação com a lista de canceladas dada (testes).
+pub fn situacao_com_canceladas(paths: &Paths, publica: Option<&VerifyingKey>, agora: u64, lista: &HashSet<String>) -> Value {
+    montar(&carregar(paths, agora), publica, lista)
 }
 
 /// Situação deste computador (teste, dias restantes, ativada).
@@ -203,6 +260,17 @@ pub fn situacao(paths: &Paths) -> Value {
 
 /// Ativa com a chave (conferida aqui, sem internet) e guarda.
 pub fn ativar_com(paths: &Paths, chave: &str, publica: Option<&VerifyingKey>, agora: u64) -> Resultado<Value> {
+    ativar_com_canceladas(paths, chave, publica, agora, canceladas())
+}
+
+/// Ativa com a lista de canceladas dada (testes).
+pub fn ativar_com_canceladas(
+    paths: &Paths,
+    chave: &str,
+    publica: Option<&VerifyingKey>,
+    agora: u64,
+    lista: &HashSet<String>,
+) -> Resultado<Value> {
     let publica = publica.ok_or_else(|| {
         Erro::novo(
             "sem_chave_publica",
@@ -210,11 +278,11 @@ pub fn ativar_com(paths: &Paths, chave: &str, publica: Option<&VerifyingKey>, ag
         )
     })?;
     let limpa: String = chave.chars().filter(|c| !c.is_whitespace()).collect();
-    conferir_chave(&limpa, publica)?;
+    conferir_chave_com(&limpa, publica, lista)?;
     let mut g = carregar(paths, agora);
     g.chave = Some(limpa);
     write_json(&arquivo(paths), &g).map_err(|e| Erro::io(&arquivo(paths), e))?;
-    Ok(montar(&g, Some(publica)))
+    Ok(montar(&g, Some(publica), lista))
 }
 
 pub fn ativar(paths: &Paths, chave: &str) -> Resultado<Value> {
@@ -237,6 +305,17 @@ pub fn conferir_liberado_com(paths: &Paths, nome: &str, publica: Option<&Verifyi
     let s = situacao_com(paths, publica, agora);
     if s["liberado"].as_bool().unwrap_or(true) {
         return Ok(());
+    }
+    if s["chave_cancelada"].as_bool().unwrap_or(false) {
+        return Err(Erro::novo(
+            "teste_acabou",
+            format!(
+                "A chave guardada neste computador foi cancelada porque a compra foi reembolsada, e os {DIAS_DE_TESTE} dias \
+                 da versão de teste já acabaram. Para continuar gerando, compre a Fornalha 3D em {} ou cole outra chave \
+                 em Ajustes → Ativar. Seus projetos continuam abertos e seus.",
+                url_comprar()
+            ),
+        ));
     }
     Err(Erro::novo(
         "teste_acabou",
@@ -311,6 +390,41 @@ mod testes {
         // lixo
         assert!(conferir_chave("FORNALHA-abc", &p).is_err());
         assert!(conferir_chave("", &p).is_err());
+    }
+
+    #[test]
+    fn compra_reembolsada_deixa_de_valer_ao_ativar_e_ao_abrir() {
+        // o mesmo hash está no teste da loja (site/testes/loja.test.mjs)
+        assert_eq!(hash_da_compra("cs_test_1"), "af6c79c37d53115a18f373f0ba34d6c55c8ae6335979dc10346318fad9b36f6b");
+        let lista = ler_canceladas(r#"{"sha256":["AF6C79C37D53115A18F373F0BA34D6C55C8AE6335979DC10346318FAD9B36F6B"]}"#);
+        let (s, p) = chaves();
+        let k = assinar(&s, DADOS);
+        // ao ativar
+        assert_eq!(conferir_chave_com(&k, &p, &lista).unwrap_err().codigo, "chave_cancelada");
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let fim = T0 + 30 * DIA;
+        situacao_com(&paths, Some(&p), T0);
+        let e = ativar_com_canceladas(&paths, &k, Some(&p), fim, &lista).unwrap_err();
+        assert!(e.mensagem.contains("reembolsada"));
+        // ativada antes do reembolso; a versão nova (com a lista) desliga ao abrir
+        assert_eq!(ativar_com_canceladas(&paths, &k, Some(&p), fim, &HashSet::new()).unwrap()["estado"], "ativada");
+        let s2 = situacao_com_canceladas(&paths, Some(&p), fim + DIA, &lista);
+        assert_eq!(s2["estado"], "teste_acabou");
+        assert_eq!(s2["chave_cancelada"], true);
+        assert_eq!(s2["email"], Value::Null);
+        // outra compra não é afetada
+        let outra = r#"{"p":"fornalha3d","v":1,"c":"cs_test_2","e":"","d":""}"#;
+        assert!(conferir_chave_com(&assinar(&s, outra), &p, &lista).is_ok());
+    }
+
+    #[test]
+    fn a_lista_de_canceladas_desta_versao_e_lida() {
+        let v: Value = serde_json::from_str(CANCELADAS_JSON).expect("chaves_canceladas.json é JSON");
+        let n = v["sha256"].as_array().expect("campo sha256").len();
+        assert_eq!(canceladas().len(), n);
+        assert!(canceladas().iter().all(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())));
+        assert!(ler_canceladas("lixo").is_empty());
     }
 
     #[test]

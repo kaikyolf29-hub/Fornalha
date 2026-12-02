@@ -8,3 +8,4 @@ node_modules/
 /testes-dados
 /testes/mcp-e2e/node_modules
 __pycache__/
+/testes/janela/saida

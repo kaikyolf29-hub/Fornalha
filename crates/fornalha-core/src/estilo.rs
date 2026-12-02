@@ -214,6 +214,25 @@ fn assets_do_projeto(raiz: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// Tira as cores do chão do mapa (grama, terra, rocha, areia, neve do generate_map): o chão segue o
+/// clima, não a paleta dos personagens, e reprovava toda captura com grama (teste de 28/11, 29%).
+/// Devolve o que sobra e a fração que era chão.
+pub fn sem_o_chao(cores: &[[u8; 3]], chao: &[[u8; 3]]) -> (Vec<[u8; 3]>, f32) {
+    if chao.is_empty() || cores.is_empty() {
+        return (cores.to_vec(), 0.0);
+    }
+    let chao_lab: Vec<[f32; 3]> = chao.iter().map(|c| lab(*c)).collect();
+    let resto: Vec<[u8; 3]> = cores.iter().copied().filter(|c| !chao_lab.iter().any(|g| delta_e(lab(*c), *g) <= PERTO)).collect();
+    let fracao = 1.0 - resto.len() as f32 / cores.len() as f32;
+    (resto, fracao)
+}
+
+fn cores_do_chao(raiz: &Path) -> Vec<[u8; 3]> {
+    let v: Value =
+        std::fs::read(raiz.join("World/mapa/mapa.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    v["cores_camadas"].as_object().into_iter().flatten().filter_map(|(_, h)| h.as_str().and_then(hex_para_rgb)).collect()
+}
+
 /// check_style: um arquivo ou todos os assets do projeto contra a paleta da bíblia.
 pub fn conferir(p: &Projeto, arquivo: Option<&Path>, limite: Option<f32>) -> Resultado<Value> {
     let paleta: Vec<[u8; 3]> = p.biblia.guia_visual.paleta.iter().filter_map(|h| hex_para_rgb(h)).collect();
@@ -225,6 +244,7 @@ pub fn conferir(p: &Projeto, arquivo: Option<&Path>, limite: Option<f32>) -> Res
         Some(a) => vec![a.to_path_buf()],
         None => assets_do_projeto(&p.raiz),
     };
+    let chao = cores_do_chao(&p.raiz);
     let mut resultados = Vec::new();
     for a in &arquivos {
         let bytes = std::fs::read(a).map_err(|e| Erro::io(a, e))?;
@@ -232,8 +252,12 @@ pub fn conferir(p: &Projeto, arquivo: Option<&Path>, limite: Option<f32>) -> Res
         let rel = a.strip_prefix(&p.raiz).unwrap_or(a).to_string_lossy().replace('\\', "/");
         match cores {
             Some(c) if !c.is_empty() => {
-                let mut m = medir(&c, &paleta, limite);
+                let (resto, fracao_chao) = sem_o_chao(&c, &chao);
+                let mut m = medir(&resto, &paleta, limite);
                 m["arquivo"] = json!(rel);
+                if fracao_chao > 0.0 {
+                    m["chao_do_mapa"] = json!(round2(fracao_chao));
+                }
                 resultados.push(m);
             }
             _ => {
@@ -250,7 +274,7 @@ pub fn conferir(p: &Projeto, arquivo: Option<&Path>, limite: Option<f32>) -> Res
         "aprovados": aprovados,
         "fora_do_guia": reprovados,
         "resultados": resultados,
-        "nota": "Mede as cores contra a paleta. Forma e conteúdo (o \"evitar\" da bíblia) precisam do modelo de visão no Ignis.",
+        "nota": "Mede as cores contra a paleta; o chão do mapa (grama, terra, rocha) conta à parte, em chao_do_mapa. Forma e conteúdo (o \"evitar\" da bíblia) precisam do modelo de visão no Ignis.",
     }))
 }
 
@@ -264,6 +288,18 @@ mod tests {
         assert!((branco[0] - 100.0).abs() < 0.5);
         assert!(delta_e(lab([200, 30, 30]), lab([205, 35, 28])) < 5.0);
         assert!(delta_e(lab([200, 30, 30]), lab([30, 50, 210])) > 60.0);
+    }
+
+    #[test]
+    fn chao_do_mapa_nao_conta_contra_a_paleta() {
+        let grama = [0x6c, 0x81, 0x48];
+        let mut cores = vec![grama; 70];
+        cores.extend(vec![[200, 30, 30]; 30]);
+        let (resto, chao) = sem_o_chao(&cores, &[grama]);
+        assert_eq!(resto.len(), 30);
+        assert!((chao - 0.7).abs() < 1e-6);
+        assert_eq!(medir(&resto, &[[200, 30, 30]], 0.4)["aprovado"], true);
+        assert_eq!(sem_o_chao(&cores, &[]).0.len(), 100);
     }
 
     #[test]

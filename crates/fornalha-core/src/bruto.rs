@@ -29,6 +29,74 @@ pub struct ArgsBruto {
     pub testar_na_engine: Option<bool>,
     /// pasta onde nasce o projeto do teste (padrão: a pasta de projetos da Fornalha)
     pub pasta: Option<PathBuf>,
+    /// sem o 3D pela IA (TRELLIS.2): minutos em vez de horas por caso no processador
+    pub rapido: Option<bool>,
+    /// só devolve o tempo estimado nesta máquina, sem rodar
+    pub so_estimar: Option<bool>,
+}
+
+/// Minutos de cada parte nesta máquina (medidos no teste noturno de 28/11 num Ryzen 5 5500 com RX 580:
+/// imagem 1024 px pelo Vulkan ~7 min, Blender do humano Máximo ~5 min, TRELLIS.2 no processador horas).
+pub struct Ritmo {
+    pub imagem: f64,
+    pub blender: f64,
+    /// `None`: sem 3D pela IA nesta máquina (ou pulado no modo rápido)
+    pub ia_3d: Option<f64>,
+    pub engine: f64,
+}
+
+/// Tempo estimado (minutos) da suíte para os casos escolhidos.
+pub fn estimar_minutos(casos: &[String], ritmo: &Ritmo, com_engine: bool) -> f64 {
+    let mut total = 0.0;
+    for c in casos {
+        // conceito; com o 3D pela IA, mais a folha de modelo e o conceito de corpo inteiro
+        let imagens = if ritmo.ia_3d.is_some() && c != "dragao" { 3.0 } else { 1.0 };
+        total += imagens * ritmo.imagem + ritmo.blender;
+        if c != "dragao" {
+            total += ritmo.ia_3d.unwrap_or(0.0);
+        }
+    }
+    if com_engine {
+        total += ritmo.engine;
+    }
+    total
+}
+
+async fn ritmo_desta_maquina(f: &Fornalha, nivel: &str, rapido: bool) -> (Ritmo, String) {
+    let vulkan = crate::comfyui::motor_vulkan(&f.paths).is_some();
+    let comfy_placa = crate::comfyui::instalacao(&f.paths).is_some() && !vulkan;
+    let imagem = if vulkan {
+        7.0
+    } else if comfy_placa {
+        1.5
+    } else {
+        2.0
+    };
+    let blender = match nivel {
+        "leve" => 2.0,
+        "equilibrado" => 3.0,
+        "maximo" => 8.0,
+        _ => 5.0,
+    };
+    let no_processador = crate::comfyui::instalacao_3d(&f.paths).is_some();
+    let ia_3d = if rapido || !crate::geracao::pode_3d_pela_ia(f).await {
+        None
+    } else if no_processador {
+        // o 3D pela IA no processador depende do volume do objeto: no CI (28/11) a malha da espada levou
+        // 25 min e a do baú 4 h 36 (o refino a 1024 enche de voxels); um Ryzen só com AVX2 é ~1,85× mais
+        // lento (CI "Ritmo do 3D"). Um humano fica no meio: ~3 h por caso; no Máximo, a noite inteira
+        Some(if nivel == "maximo" { 600.0 } else { 180.0 })
+    } else {
+        Some(8.0)
+    };
+    let como = match (ia_3d, no_processador) {
+        (None, _) if rapido => "modo rápido: sem o 3D pela IA".to_string(),
+        (None, _) => "sem 3D pela IA nesta máquina: humano realista e Forja".to_string(),
+        (Some(_), true) => "com o 3D pela IA no processador: horas por caso (use o modo rápido para minutos)".to_string(),
+        (Some(_), false) => "com o 3D pela IA na placa".to_string(),
+    };
+    let motor = if vulkan { "imagem pelo Vulkan (~7 min cada)" } else { "imagem pelo ComfyUI ou pelo Ignis" };
+    (Ritmo { imagem, blender, ia_3d, engine: 4.0 }, format!("{como}; {motor}"))
 }
 
 /// Uma conferência do relatório.
@@ -178,6 +246,12 @@ fn conferir_personagem(c: &Caso, r: &Value, raiz: &Path) -> Vec<Value> {
     let glb = pasta.join(format!("{id}.glb"));
     let resumo = resumir_glb(&glb);
     v.push(conf("glb gerado e legível (glTF 2.0)", resumo.as_ref().is_some_and(|g| g.versao == "2.0"), glb.display().to_string()));
+    // pedido realista que caiu para a Forja simples (Blender sem memória, pacote faltando…) não passa calado
+    v.push(conf(
+        "saiu o nível pedido (sem cair para a Forja simples)",
+        r["rebaixado"].is_null(),
+        if r["rebaixado"].is_null() { format!("modelo {}", r["modelo_3d"]) } else { format!("{}", r["rebaixado"]["motivo"]) },
+    ));
     let Some(g) = resumo else { return v };
     v.push(conf("malha com esqueleto", g.malhas > 0 && g.juntas >= 20, format!("{} malhas, {} ossos", g.malhas, g.juntas)));
     let faltam: Vec<&str> = c.animacoes.iter().filter(|a| !g.animacoes.iter().any(|x| x == *a)).copied().collect();
@@ -214,13 +288,33 @@ fn conferir_personagem(c: &Caso, r: &Value, raiz: &Path) -> Vec<Value> {
             .collect();
         v.push(conf("QA da bíblia técnica", qa["passou"] == true, if falhas.is_empty() { "tudo ok".into() } else { falhas.join("; ") }));
     }
+    // o motor de imagem existe e falhou (ex.: sem memória de vídeo na placa): o caso não passa calado.
+    // Sem motor nenhum (CI sem placa) a imagem só fica de fora.
+    let falhas_de_imagem: Vec<String> = r["avisos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str())
+        .filter(|a| {
+            (a.starts_with("Conceito sem imagem") || a.starts_with("Folha de modelo sem imagem")) && !a.contains("nem o motor de imagem")
+        })
+        .map(String::from)
+        .collect();
+    v.push(conf(
+        "imagens do motor sem falha",
+        falhas_de_imagem.is_empty(),
+        if falhas_de_imagem.is_empty() { "ok".into() } else { falhas_de_imagem.join("; ") },
+    ));
     if c.cabelo {
         let pecas: Vec<String> =
             forja["estatisticas"]["pecas"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect();
-        let cards = pecas.iter().any(|p| p.ends_with("_hair")) && pecas.iter().any(|p| p.contains("couro_cabeludo"));
+        // fios crescidos: cards + couro cabeludo; guiado (padrão): malha do penteado por baixo + cards por cima
+        let fios = pecas.iter().any(|p| p.ends_with("_hair")) && pecas.iter().any(|p| p.contains("couro_cabeludo"));
+        let guiado = pecas.iter().any(|p| p.ends_with("_hair")) && pecas.iter().any(|p| p.ends_with("_hair_cards"));
+        let cards = fios || guiado;
         let tem_cabelo = pecas.iter().any(|p| p.contains("hair") || p.contains("cabelo"));
         v.push(conf(
-            "cabelo em camadas (cards + couro cabeludo)",
+            "cabelo em camadas (cards + camada de baixo)",
             cards || (tem_cabelo && r["modelo_3d"] != "humano-fornalha"),
             format!("{pecas:?}"),
         ));
@@ -237,6 +331,13 @@ pub async fn rodar(f: &Fornalha, a: ArgsBruto, quem: &str) -> Resultado<Value> {
     }
     let escolhidos: Vec<String> =
         a.casos.clone().unwrap_or_else(|| vec!["protagonista".into(), "inimigo".into(), "zumbi".into(), "dragao".into()]);
+    let rapido = a.rapido.unwrap_or(false);
+    let (ritmo, como) = ritmo_desta_maquina(f, &nivel, rapido).await;
+    let minutos = estimar_minutos(&escolhidos, &ritmo, a.testar_na_engine.unwrap_or(true)).round();
+    let estimativa = json!({"minutos": minutos, "como": como, "rapido": rapido, "casos": escolhidos});
+    if a.so_estimar.unwrap_or(false) {
+        return Ok(estimativa);
+    }
     let nome = format!("Teste Bruto {}", crate::util::agora_iso().replace([':', 'T'], "-").chars().take(16).collect::<String>());
     let mut pedido_projeto = json!({"nome": nome, "genero": "ação e aventura", "camera": "terceira pessoa"});
     if let Some(p) = &a.pasta {
@@ -253,7 +354,11 @@ pub async fn rodar(f: &Fornalha, a: ArgsBruto, quem: &str) -> Resultado<Value> {
     let mut relatorio_casos = vec![];
     for c in casos().into_iter().filter(|c| escolhidos.iter().any(|e| e == c.id)) {
         let t = Instant::now();
-        let r = f.chamar("create_character", c.pedido.clone(), quem).await;
+        let mut pedido = c.pedido.clone();
+        if rapido {
+            pedido["sem_3d_pela_ia"] = json!(true);
+        }
+        let r = f.chamar("create_character", pedido, quem).await;
         let (verificacoes, erro, avisos) = match &r {
             Ok(r) => (conferir_personagem(&c, r, &raiz), None, r["avisos"].clone()),
             Err(e) => (vec![conf("create_character", false, e.mensagem.clone())], Some(e.mensagem.clone()), Value::Null),
@@ -337,6 +442,7 @@ pub async fn rodar(f: &Fornalha, a: ArgsBruto, quem: &str) -> Resultado<Value> {
         "projeto": raiz,
         "placa": det.principal().map(|g| json!({"nome": g.nome, "vram_mb": g.vram_total_mb})),
         "segundos": inicio.elapsed().as_secs_f64(),
+        "estimativa": estimativa,
         "casos": relatorio_casos,
         "engine": engine,
         "gerais": gerais,
@@ -372,5 +478,21 @@ mod testes {
         assert_eq!(r.juntas, 1);
         assert_eq!(r.animacoes, vec!["andar"]);
         assert_eq!(r.na_mao, vec!["espada"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn estimativa_separa_rapido_de_3d_no_processador() {
+        let casos: Vec<String> = ["protagonista", "inimigo", "zumbi", "dragao"].iter().map(|s| s.to_string()).collect();
+        let rapido = Ritmo { imagem: 7.0, blender: 5.0, ia_3d: None, engine: 4.0 };
+        // 4 casos × (1 imagem de 7 min + 5 min de Blender) + 4 da engine
+        assert_eq!(estimar_minutos(&casos, &rapido, true), 52.0);
+        let lento = Ritmo { ia_3d: Some(240.0), ..rapido };
+        // os 3 humanos: 3 imagens + 4 h de 3D cada; o dragão sai da Forja de criaturas
+        assert_eq!(estimar_minutos(&casos, &lento, false), 3.0 * (21.0 + 5.0 + 240.0) + 12.0);
     }
 }

@@ -8,6 +8,16 @@ pub const NOME_EXIBIDO: &str = "Fornalha 3D";
 pub const APP_ID: &str = "fornalha";
 /// Versão do aplicativo (vem do Cargo).
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Código da compilação (o commit; o CI dos instaladores passa em FORNALHA_COMPILACAO) e a data dele, para a
+/// pessoa ver na janela se a Fornalha atualizou (o número da versão sobe a cada versão nova publicada na loja; pedido de 28/11).
+pub const COMPILACAO: &str = match option_env!("FORNALHA_COMPILACAO") {
+    Some(c) => c,
+    None => "local",
+};
+pub const DATA_DA_COMPILACAO: &str = match option_env!("FORNALHA_DATA_COMPILACAO") {
+    Some(d) => d,
+    None => "",
+};
 /// Versão do contrato da API (/fornalha/*). Sobe só quando algo quebra a compatibilidade.
 pub const API_VERSION: u32 = 1;
 /// Porta padrão da API local e do MCP por HTTP (a do Ignis é 11470).

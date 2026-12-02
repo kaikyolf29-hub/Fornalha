@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fornalha 3D</title>
+  <script src="tema.js"></script>
   <link rel="stylesheet" href="fornalha.css">
 </head>
 <body>
@@ -18,6 +19,8 @@
     <nav class="estacoes" aria-label="Estações">
       <button data-estacao="projeto" class="ativa">Projeto</button>
       <button data-estacao="forjar">Forjar</button>
+      <button data-estacao="movimento">Movimento</button>
+      <button data-estacao="mapa">Mapa</button>
       <button data-estacao="galeria">Galeria</button>
       <button data-estacao="testar">Testar</button>
       <button data-estacao="licencas">Licenças</button>
@@ -103,6 +106,104 @@
       </section>
     </section>
 
+    <!-- ===== Movimento ===== -->
+    <section id="est-movimento" class="estacao" hidden>
+      <h1>Movimento</h1>
+      <p class="lead">Primeiro o movimento, depois a roupa. A conferência mede cada animação e reprova o que fica feio no jogo (braço virado, junta ao contrário, tronco torcido, membro atravessando o corpo, pé escorregando, corpo no chão); a correção conserta o que dá. Aprovado quer dizer que a régua não achou defeito: olhe o vídeo antes de dar por pronto.</p>
+      <section class="painel">
+        <div class="titulo-painel"><h2>Personagem</h2><select id="mov-personagem"></select></div>
+        <div class="acoes"><button class="botao" id="mov-conferir">Conferir o movimento</button>
+          <button class="botao quente" id="mov-corrigir">Conferir e corrigir</button>
+          <button class="botao" id="mov-esqueleto">Ver o esqueleto</button></div>
+        <div id="mov-resultado"></div>
+      </section>
+      <section class="painel" id="estudio-3d">
+        <div class="titulo-painel"><h2>Estúdio 3D</h2><button class="botao quente" id="est-abrir">Abrir o personagem no estúdio</button></div>
+        <p class="nota" style="margin:0 0 12px">Veja a animação de qualquer ângulo, com os ossos (vermelho = reprovado pela régua), o rastro da mão, do pé e da ponta da arma e o chão em quadrados de 25 cm. Para ajustar: pare num quadro, escolha o osso e gire (o ajuste some suave nos quadros vizinhos). Gravar manda o Blender aplicar e conferir de novo; a IA faz o mesmo com show_motion e edit_motion.</p>
+        <p class="nota" id="est-estado" style="margin:0 0 10px"></p>
+        <div id="est-area" class="estudio" hidden>
+          <div class="est-palco" id="est-palco"><canvas id="est-tela" tabindex="0" aria-label="Estúdio 3D: arraste para girar a câmera, roda para aproximar"></canvas>
+            <video id="est-video" muted playsinline preload="auto" hidden aria-label="Vídeo da captura, no mesmo quadro do boneco"></video>
+            <div class="est-legenda"><span style="--c:#ff7a1a">mão dir.</span><span style="--c:#2aa6ff">mão esq.</span><span style="--c:#f2d62a">pé dir.</span><span style="--c:#3ee06a">pé esq.</span><span style="--c:#fff">ponta da arma</span></div></div>
+          <div class="est-lado">
+            <label class="campo"><span>Animação</span><select id="est-animacao"></select></label>
+            <div class="campo"><span>Mostrar</span>
+              <div class="est-checks"><label><input type="checkbox" id="est-ver-ossos" checked> ossos</label><label><input type="checkbox" id="est-ver-rastro" checked> rastro</label><label><input type="checkbox" id="est-ver-chao" checked> chão</label></div></div>
+            <div class="campo"><span>Estilo</span>
+              <div class="filtros" style="margin:0"><button data-est-estilo="material" class="ativo">material</button><button data-est-estilo="barro">barro</button><button data-est-estilo="anime">anime</button></div></div>
+            <div class="campo"><span>Osso</span><select id="est-osso-lista"></select><div id="est-osso-info" class="est-osso-info"><small>Clique numa bolinha do esqueleto ou escolha na lista.</small></div></div>
+            <div class="filtros" style="margin:0"><button id="est-modo-girar" class="ativo">girar</button><button id="est-modo-mover" disabled title="Só o osso raiz (quadril) anda">mover</button></div>
+            <div class="est-giros" aria-label="Giro exato de 5 graus">
+              <button class="botao" data-girar="x-5">X −5°</button><button class="botao" data-girar="x5">X +5°</button>
+              <button class="botao" data-girar="y-5">Y −5°</button><button class="botao" data-girar="y5">Y +5°</button>
+              <button class="botao" data-girar="z-5">Z −5°</button><button class="botao" data-girar="z5">Z +5°</button></div>
+            <label class="campo"><span>Espalhar nos vizinhos</span><select id="est-suavizar"><option value="0">só este quadro</option><option value="3">±3 quadros</option><option value="6" selected>±6 quadros</option><option value="10">±10 quadros</option><option value="15">±15 quadros</option></select></label>
+            <div class="campo"><span>Ajustes</span><div id="est-ajustes" class="lista est-ajustes"></div></div>
+            <div class="acoes" style="margin:0"><button class="botao" id="est-desfazer" disabled>Desfazer</button>
+              <button class="botao quente" id="est-salvar" disabled>Gravar nesta animação</button></div>
+            <div class="acoes" style="margin:0"><input type="text" id="est-novo-nome" placeholder="nome da nova (ex.: soco_ajustado)" style="flex:1;min-width:120px">
+              <button class="botao" id="est-salvar-como" disabled>Gravar como nova</button></div>
+          </div>
+          <div class="est-tempo">
+            <button class="botao" id="est-tocar">Tocar</button>
+            <button class="botao leve" id="est-anterior" title="Quadro anterior (←)">◀</button>
+            <div class="est-trilho"><input type="range" id="est-tempo" min="0" max="1" step="1" value="0" aria-label="Quadro"><div id="est-marcas" class="est-marcas"></div></div>
+            <button class="botao leve" id="est-proximo" title="Próximo quadro (→)">▶</button>
+            <span id="est-quadro" class="mono est-quadro"></span>
+            <select id="est-velocidade" aria-label="Velocidade"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+          </div>
+          <div class="est-contato">
+            <div class="titulo-painel"><h3>Contato de pé e mão</h3><button class="botao" id="est-capturar">Capturar de um vídeo…</button></div>
+            <p class="nota" style="margin:0 0 10px">Arraste numa faixa para marcar quando o pé ou a mão fica parado; clique num trecho para apagar. Pé sem nada marcado é achado sozinho (pé baixo e parado); mão marcada fica parada onde está (no chão, se marcar "no chão"). A correção (Kimodo, NVIDIA, no processador) parte sempre da captura original: dá para tentar de novo sem capturar outra vez. Captura de vídeo com o GEM-X precisa do aceite da licença da NVIDIA em Licenças e do modelo instalado em Máquina.</p>
+            <div id="est-faixas" class="est-faixas" aria-label="Linha do tempo do contato"></div>
+            <div class="est-chao">
+              <label class="campo"><span>Chão</span><select id="est-chao-tipo"><option value="plano">plano</option><option value="niveis">em níveis (degrau, rampa)</option></select></label>
+              <label class="campo" id="est-chao-plano"><span>Altura do chão (m)</span><input type="number" id="est-chao-altura" step="0.05" value="0"></label>
+              <label class="campo"><span>Mão marcada</span><select id="est-mao-chao"><option value="nao">fica parada onde está</option><option value="sim">encosta no chão</option></select></label>
+            </div>
+            <div id="est-chao-niveis" class="est-niveis" hidden><div id="est-niveis-lista"></div><button class="botao leve" id="est-nivel-mais">+ nível a partir do quadro atual</button></div>
+            <div class="acoes" style="margin:10px 0 0"><button class="botao quente" id="est-aplicar-contato">Aplicar correção</button>
+              <button class="botao leve" id="est-limpar-contato">Limpar marcas</button><span id="est-contato-estado" class="nota" style="margin:0"></span></div>
+          </div>
+          <div class="acoes est-rodape"><button class="botao" id="est-conferir">Conferir esta animação</button>
+            <button class="botao" id="est-grande">Ver em quadros grandes (Blender)</button></div>
+          <div id="est-veredito" class="veredito" hidden></div>
+          <div id="est-folhas" class="est-folhas" hidden></div>
+        </div>
+      </section>
+      <section class="painel">
+        <div class="titulo-painel"><h2>Banco de movimento</h2><input type="text" id="mov-busca" placeholder="Buscar (walk, jab, sword…)" style="max-width:240px"></div>
+        <div class="filtros" id="mov-etiquetas"></div>
+        <div id="mov-fontes" class="nota" style="margin:0 0 10px"></div>
+        <div id="mov-banco" class="lista"><p class="vazio">Abra um projeto para ver o banco.</p></div>
+      </section>
+      <section class="painel">
+        <h2>Roupa por cima</h2>
+        <p class="nota" style="margin:0 0 10px">A roupa ou armadura recebe os pesos do corpo que já se mexe; peça pequena de um osso só (placa, ombreira, manopla, elmo) fica rígida nesse osso, pano grande dobra com o corpo.</p>
+        <div class="acoes"><button class="botao" id="mov-vestir">Escolher a roupa e vestir</button>
+          <label class="campo" style="grid-auto-flow:column;align-items:center"><span>Placas rígidas</span><select id="mov-rigido"><option value="auto">automático</option><option value="sim">todas</option><option value="nao">nenhuma</option></select></label>
+          <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="mov-encaixar"> Encaixar no tamanho do corpo</label></div>
+      </section>
+    </section>
+
+    <!-- ===== Mapa ===== -->
+    <section id="est-mapa" class="estacao" hidden>
+      <h1>Mapa</h1>
+      <p class="lead">A IA escreve o plano do mapa (regiões, relevo, rio, estradas, clima e hora) e a Fornalha faz o resto: relevo com erosão, rio que só desce, estradas com ponte, chão pintado, vegetação por regras, vila com ruas e masmorra. As medidas reprovam o que não dá para jogar; olhe o mapa e as fotos antes de dar por pronto.</p>
+      <section class="painel">
+        <div class="titulo-painel"><h2>Ajustes do último plano</h2></div>
+        <div class="lado-a-lado">
+          <label class="campo"><span>Tamanho</span><select id="mapa-tamanho"><option value="">o do plano</option><option value="256">256 m</option><option value="384">384 m</option><option value="512">512 m</option><option value="768">768 m</option></select></label>
+          <label class="campo"><span>Relevo</span><select id="mapa-relevo"><option value="">o do plano</option><option value="plano">plano</option><option value="colinas">colinas</option><option value="montanhoso">montanhoso</option><option value="vale">vale</option></select></label>
+          <label class="campo"><span>Clima</span><select id="mapa-clima"><option value="">o do plano</option><option value="temperado">temperado</option><option value="seco">seco</option><option value="frio">frio</option><option value="neve">neve</option><option value="chuvoso">chuvoso</option></select></label>
+          <label class="campo"><span>Hora</span><select id="mapa-hora"><option value="">a do plano</option><option value="amanhecer">amanhecer</option><option value="manha">manhã</option><option value="meio_dia">meio-dia</option><option value="tarde">tarde</option><option value="por_do_sol">pôr do sol</option><option value="noite">noite</option></select></label>
+        </div>
+        <div class="acoes"><button class="botao quente" id="mapa-gerar">Gerar o mapa</button>
+          <button class="botao" id="mapa-semente">Outra semente</button></div>
+        <div id="mapa-resultado"><p class="vazio">Sem mapa ainda. A IA usa generate_map; aqui você gera de novo com os ajustes acima.</p></div>
+      </section>
+    </section>
+
     <!-- ===== Galeria ===== -->
     <section id="est-galeria" class="estacao" hidden>
       <h1>Galeria</h1>
@@ -116,9 +217,9 @@
     <!-- ===== Testar ===== -->
     <section id="est-testar" class="estacao" hidden>
       <h1>Testar</h1>
-      <p class="lead">Leva os assets para a engine, monta as cenas com o código do jogo e roda o teste: o jogador anda, pula e ataca sozinho.</p>
+      <p class="lead">Leva os assets para a engine, monta as cenas com o código do jogo e abre a engine com o projeto. O teste roda o jogo sozinho: o jogador anda, pula e ataca.</p>
       <section class="painel motor-linha" id="motor"></section>
-      <div class="acoes"><button class="botao" id="montar">Montar na engine</button><button class="botao quente" id="rodar-teste">Rodar teste</button></div>
+      <div class="acoes"><button class="botao" id="montar" title="Monta as cenas do jogo e abre a engine com o projeto">Montar na engine</button><button class="botao" id="abrir-engine" title="Abre o editor da engine com este projeto">Abrir na engine</button><button class="botao quente" id="rodar-teste">Rodar teste</button></div>
       <div id="resultado-teste"></div>
     </section>
 
@@ -169,9 +270,9 @@
       </section>
       <section class="painel">
         <div class="titulo-painel"><h2>Teste de Fogo</h2></div>
-        <p class="nota" style="margin:0 0 10px">Roda o Teste Bruto nesta máquina: num projeto novo, gera o protagonista completo, um inimigo armado e um dragão, monta o jogo na engine e confere tudo (glTF, esqueleto, animações, QA e licenças). Leva vários minutos.</p>
+        <p class="nota" style="margin:0 0 10px">Roda o Teste Bruto nesta máquina: num projeto novo, gera o protagonista completo, um inimigo armado e um dragão, monta o jogo na engine e confere tudo (glTF, esqueleto, animações, QA e licenças). Antes de começar, a Fornalha diz quanto tempo deve levar aqui. O modo rápido pula o 3D pela IA, que no processador leva horas por personagem.</p>
         <div class="lista"><div class="item"><div><strong>Nível do teste</strong><small id="bruto-situacao">Use Qualidade ou Máximo para o teste completo.</small></div>
-          <div class="lado"><select id="bruto-nivel"><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option><option value="equilibrado">Equilibrado</option><option value="leve">Leve</option></select>
+          <div class="lado"><select id="bruto-modo" title="Rápido: sem o 3D pela IA (minutos). Completo: com ele (no processador, horas)."><option value="rapido">Rápido</option><option value="completo">Completo</option></select><select id="bruto-nivel"><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option><option value="equilibrado">Equilibrado</option><option value="leve">Leve</option></select>
           <button class="botao" id="bruto-rodar">Rodar o Teste Bruto</button></div></div></div>
         <div id="bruto-resultado" class="lista"></div>
       </section>
@@ -186,8 +287,10 @@
             <select id="nivel-maquina"><option value="auto">Pela placa</option><option value="leve">Leve</option><option value="equilibrado">Equilibrado</option><option value="qualidade">Qualidade</option><option value="maximo">Máximo</option></select>
           </label>
         </div>
+        <div id="recomendado-nivel"></div>
+        <div class="niveis-cartoes" id="niveis-cartoes"></div>
         <div class="rolagem"><table class="tabela" id="tabela-niveis"></table></div>
-        <p class="nota">Passe o mouse no traço para ver por que nenhum modelo serviu naquele nível.</p>
+        <p class="nota">A tabela mostra o modelo de cada função em cada nível. Passe o mouse no traço para ver por que nenhum modelo serviu naquele nível.</p>
       </section>
     </section>
 
@@ -196,18 +299,49 @@
       <h1>Agentes</h1>
       <p class="lead">O Claude Code, o Codex ou qualquer agente usam a Fornalha pelos mesmos comandos que você.</p>
       <div id="comandos"></div>
+      <section class="painel">
+        <div class="titulo-painel"><h2>Cérebro por API (opcional, pago)</h2></div>
+        <p class="nota" style="margin:0 0 10px">Uma alternativa a mais: o Claude (API da Anthropic) ou o Gemini (API do Google) fazem o papel do cérebro quando o Ignis não está aberto (ficha do personagem, plano do pedido) e conduzem as ferramentas da Fornalha em "Pedir à IA". Desligados por padrão; um por vez. A chave fica só neste computador e cada pedido mostra o gasto. Veja o preço e os termos antes de ligar.</p>
+        <div id="cerebros" class="lista"></div>
+      </section>
+      <section class="painel">
+        <div class="titulo-painel"><h2>Pedir à IA</h2></div>
+        <p class="nota" style="margin:0 0 10px">Escreva o que quer; o cérebro ligado acima faz usando as ferramentas da Fornalha, uma etapa por vez, e para no teto de gasto. Ele conhece as regras do corpo (5 dedos por mão, juntas que dobram para um lado, sem física, movimento fluido) e confere o movimento antes de entregar.</p>
+        <textarea id="ia-pedido" rows="3" placeholder="ex.: faça um ferreiro que martela na bigorna, aplique o movimento e confira" style="width:100%;box-sizing:border-box"></textarea>
+        <div class="acoes"><label class="linha-campo">Teto de gasto deste pedido
+            <select id="ia-teto"><option value="0.1">US$ 0,10</option><option value="0.5" selected>US$ 0,50</option><option value="1">US$ 1</option><option value="2">US$ 2</option><option value="5">US$ 5</option></select></label>
+          <button class="botao quente" id="ia-pedir">Pedir</button><button class="botao" id="ia-parar" hidden>Parar</button></div>
+        <p class="nota" id="ia-situacao"></p>
+        <div id="ia-passos" class="lista"></div>
+      </section>
       <section class="painel"><h2>Ferramentas</h2><div id="ferramentas" class="lista colunas"></div></section>
     </section>
 
     <!-- ===== Ajustes ===== -->
     <section id="est-ajustes" class="estacao" hidden>
       <h1>Ajustes</h1>
+      <section class="painel lista" id="acesso-painel">
+        <div class="item"><div><strong>Fornalha 3D</strong><small id="acesso-texto">…</small></div>
+          <button class="botao quente" id="acesso-comprar">Comprar</button></div>
+        <div class="item" id="acesso-linha-ativar"><div style="flex:1"><strong>Ativar</strong><small>Cole a chave que chegou no e-mail e na página da compra (começa com FORNALHA-). A conferência é feita aqui no computador, sem internet.</small>
+          <textarea id="acesso-chave" rows="2" spellcheck="false" placeholder="FORNALHA-..."></textarea></div>
+          <button class="botao" id="acesso-ativar">Ativar</button></div>
+        <div class="item"><div><strong>Atualizações</strong><small>A Fornalha não procura nada na internet sozinha. Este botão abre o site no navegador: quem comprou entra com o e-mail e baixa a versão nova.</small></div>
+          <button class="botao" id="acesso-atualizacao">Procurar atualização</button></div>
+        <div class="item"><div><strong>Apoiar</strong><small>Quer ajudar além da compra? O apoio é pelo GitHub Sponsors (abre no navegador).</small></div>
+          <button class="botao leve" id="acesso-apoiar">Apoiar</button></div>
+      </section>
       <section class="painel lista">
+        <div class="item"><div><strong>Visual</strong><small>Forja (escuro), pergaminho (claro) ou preto e branco. Automático segue o sistema.</small></div>
+          <select id="tema"><option value="auto">Automático</option><option value="escuro">Forja (escuro)</option><option value="claro">Pergaminho (claro)</option><option value="pb">Preto e branco</option></select></div>
         <div class="item"><div><strong>Botões da janela</strong><small>Minimizar, maximizar e fechar no jeito do seu sistema.</small></div>
           <select id="estilo-janela"><option value="auto">Automático</option><option value="windows">Windows</option><option value="gnome">GNOME</option><option value="kde">KDE</option><option value="mac">Mac</option></select></div>
         <div class="item"><div><strong>Fila da noite</strong><small>As tarefas "para a noite" rodam só neste horário (hora do computador).</small></div>
           <div class="lado">das <input type="number" id="noite-inicio" min="0" max="23" class="hora"> às <input type="number" id="noite-fim" min="0" max="23" class="hora"> h</div></div>
+        <div class="item"><div><strong>Uso do processador</strong><small>O trabalho pesado (3D pela IA no processador, Blender) roda sempre em prioridade baixa: o que você estiver usando vem primeiro. Com "metade", ele usa só metade dos núcleos (mais lento, o PC fica leve enquanto você trabalha). Vale para o próximo trabalho; o ComfyUI já aberto pega quando abrir de novo.</small></div>
+          <select id="processador"><option value="inteiro">Inteiro (mais rápido)</option><option value="metade">Metade dos núcleos (trabalhando)</option></select></div>
         <div class="item"><div><strong>Pasta dos projetos novos</strong><small class="mono" id="ajuste-pasta"></small></div><button class="botao" id="ajuste-escolher-pasta">Trocar</button></div>
+        <div class="item"><div><strong>Licenças de terceiros</strong><small>As bibliotecas de código aberto que vão dentro da Fornalha e os avisos delas (também em LICENCAS-DE-TERCEIROS.html, na pasta do programa).</small></div><button class="botao" id="abrir-licencas-terceiros">Ver</button></div>
         <div class="item"><div><strong>Registros</strong><small>Arquivos de diagnóstico da Fornalha.</small></div><button class="botao" id="abrir-registros">Abrir a pasta</button></div>
       </section>
       <p class="nota" id="versao"></p>
@@ -222,7 +356,22 @@
       shadow-softness="0.8" exposure="1.05" tone-mapping="aces" environment-image="neutral" autoplay interaction-prompt="none"></model-viewer>
     <p class="nota">Arraste para girar, role para aproximar. O que você vê é o arquivo que vai para a engine.</p>
   </dialog>
+<dialog id="vis-imagem" class="visualizador">
+    <div class="vis-topo"><strong id="vis-imagem-nome"></strong><button class="botao" id="vis-imagem-fechar">Fechar</button></div>
+    <img id="vis-imagem-img" class="vis-imagem" alt="">
+  </dialog>
+<dialog id="licencas-terceiros" class="visualizador">
+    <div class="vis-topo"><strong>Licenças de terceiros</strong><button class="botao" id="licencas-terceiros-fechar">Fechar</button></div>
+    <iframe id="licencas-terceiros-quadro" title="Licenças de terceiros" style="width:100%;height:calc(100% - 52px);border:0;background:#fff;border-radius:6px"></iframe>
+  </dialog>
+<dialog id="acesso-fim" class="visualizador acesso-fim">
+    <div class="vis-topo"><strong>A versão de teste acabou</strong><button class="botao" id="acesso-fim-fechar">Fechar</button></div>
+    <p id="acesso-fim-texto"></p>
+    <p class="nota">Seus projetos continuam abertos e são seus: dá para abrir, ver a galeria e levar para a engine. Só as ferramentas que geram (conceito, 3D, movimento, som, mapa…) pedem a chave.</p>
+    <div class="lado"><button class="botao quente" id="acesso-fim-comprar">Comprar</button><button class="botao" id="acesso-fim-ativar">Ativar (colar a chave)</button></div>
+  </dialog>
 <script src="app.js"></script>
+  <script type="module" src="estudio.js"></script>
   <script type="module" src="vendor/model-viewer.min.js"></script>
 </body>
 </html>

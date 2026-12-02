@@ -21,7 +21,7 @@ use crate::projeto::Projeto;
 
 /// Scripts do jogo que a Fornalha escreve em `Scripts/fornalha/`.
 /// (caminho no projeto, conteúdo). A ponte é um plugin do editor (vale na Godot e na Erethea).
-const SCRIPTS: [(&str, &str); 13] = [
+const SCRIPTS: [(&str, &str); 19] = [
     ("Scripts/fornalha/jogador.gd", include_str!("../godot/jogador.gd")),
     ("Scripts/fornalha/inimigo.gd", include_str!("../godot/inimigo.gd")),
     ("Scripts/fornalha/movimento.gd", include_str!("../godot/movimento.gd")),
@@ -32,7 +32,13 @@ const SCRIPTS: [(&str, &str); 13] = [
     ("Scripts/fornalha/montar.gd", include_str!("../godot/montar.gd")),
     ("Scripts/fornalha/fisica.gd", include_str!("../godot/fisica.gd")),
     ("Scripts/fornalha/cabelo.gdshader", include_str!("../godot/cabelo.gdshader")),
+    ("Scripts/fornalha/anime.gdshader", include_str!("../godot/anime.gdshader")),
+    ("Scripts/fornalha/contorno.gdshader", include_str!("../godot/contorno.gdshader")),
     ("Scripts/fornalha/couro_cabeludo.gdshader", include_str!("../godot/couro_cabeludo.gdshader")),
+    ("Scripts/fornalha/terreno.gdshader", include_str!("../godot/terreno.gdshader")),
+    ("Scripts/fornalha/agua.gdshader", include_str!("../godot/agua.gdshader")),
+    ("Scripts/fornalha/vegetacao.gd", include_str!("../godot/vegetacao.gd")),
+    ("Scripts/fornalha/cena_curta.gd", include_str!("../godot/cena_curta.gd")),
     ("addons/fornalha_ponte/plugin.cfg", include_str!("../godot/ponte_plugin.cfg")),
     ("addons/fornalha_ponte/ponte_plugin.gd", include_str!("../godot/ponte_plugin.gd")),
 ];
@@ -66,6 +72,7 @@ config/features=PackedStringArray("{recurso}", "Forward Plus")
 
 TesteFornalha="*res://Scripts/fornalha/teste_automatico.gd"
 Sons="*res://Scripts/fornalha/sons.gd"
+CenasCurtas="*res://Scripts/fornalha/cena_curta.gd"
 
 [editor_plugins]
 
@@ -130,7 +137,7 @@ pub fn preparar_projeto(projeto: &Projeto, versao_engine: &str) -> Resultado<Pre
         // acrescenta os autoloads que faltarem, sem mexer no resto
         let mut texto = std::fs::read_to_string(&pg).map_err(|e| Erro::io(&pg, e))?;
         let mut mudou = false;
-        for (nome, script) in [("TesteFornalha", "teste_automatico.gd"), ("Sons", "sons.gd")] {
+        for (nome, script) in [("TesteFornalha", "teste_automatico.gd"), ("Sons", "sons.gd"), ("CenasCurtas", "cena_curta.gd")] {
             if !texto.contains(&format!("{nome}=")) {
                 let linha = format!("{nome}=\"*res://{PASTA_SCRIPTS}/{script}\"\n");
                 if let Some(i) = texto.find("[autoload]\n") {
@@ -226,6 +233,28 @@ pub fn escrever_manifesto(raiz: &Path, jogador: Option<&str>, inimigo_perto: boo
     let mundo_glb = raiz.join("World/blockout.glb");
     let info: Value =
         std::fs::read(raiz.join("World/blockout.info.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(json!({}));
+    // o mapa da bancada de mapa (World/mapa) passa na frente do blockout
+    let mapa: Option<Value> = std::fs::read(raiz.join("World/mapa/mapa.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let info = match &mapa {
+        Some(m) => json!({"spawn_jogador": m["spawn_jogador"], "spawn_inimigos": m["spawn_inimigos"]}),
+        None => info,
+    };
+    let mut texturas = serde_json::Map::new();
+    for camada in ["grama", "terra", "rocha", "areia", "neve"] {
+        let cor = raiz.join(format!("World/mapa/texturas/{camada}_cor.jpg"));
+        if cor.is_file() {
+            let normal = raiz.join(format!("World/mapa/texturas/{camada}_normal.jpg"));
+            let mut t = json!({"cor": res(raiz, &cor)});
+            if normal.is_file() {
+                t["normal"] = json!(res(raiz, &normal));
+            }
+            texturas.insert(camada.into(), t);
+        }
+    }
+    let mapa_m = match &mapa {
+        Some(_) => json!({"pasta": "res://World/mapa", "cena": "res://World/mundo.tscn", "texturas": texturas}),
+        None => json!({}),
+    };
     let musica = ["exploracao", "vila", "floresta", "combate"]
         .iter()
         .map(|n| raiz.join(format!("Audio/musica/{n}.wav")))
@@ -240,6 +269,7 @@ pub fn escrever_manifesto(raiz: &Path, jogador: Option<&str>, inimigo_perto: boo
         "jogador": jogador,
         "inimigos": inimigos,
         "inimigo_perto": inimigo_perto,
+        "mapa": mapa_m,
         "mundo": if mundo_glb.is_file() { json!({"modelo": res(raiz, &mundo_glb), "cena": "res://World/mundo.tscn"}) } else { json!({}) },
         "spawn_jogador": info.get("spawn_jogador").cloned().unwrap_or(json!([0.0, 0.2, 0.0])),
         "spawn_inimigos": info.get("spawn_inimigos").cloned().unwrap_or(json!([])),
@@ -281,8 +311,12 @@ pub fn erros_da_saida(texto: &str) -> Vec<String> {
         let t = limpa.trim();
         let erro = t.starts_with("ERROR:") || t.starts_with("SCRIPT ERROR:") || t.starts_with("USER ERROR:") || t.contains("Parse Error:");
         // Avisos conhecidos de máquina sem placa/som não são do jogo.
+        // No Windows sem saída de som (CI), o WASAPI falha ao abrir o aparelho: a linha do WASAPI e a da
+        // condição HRESULT que vem com ela (a Erethea 1.0.2 mostra as duas; o jogo roda mudo).
         let ruido = t.contains("ALSA")
             || t.contains("PulseAudio")
+            || t.contains("WASAPI")
+            || t.contains("\"hr != ((HRESULT)0L)\" is true. Returning: ERR_CANT_OPEN")
             || t.contains("vkCreateInstance")
             || t.contains("Your video card drivers seem not to support");
         if erro && !ruido && !v.iter().any(|x| x == t) {
@@ -367,12 +401,26 @@ pub struct OpcoesTeste {
 /// run_test: abre o jogo em modo de teste e devolve o relatório. Se a janela
 /// não abrir (máquina sem placa nem OpenGL), roda de novo sem janela.
 pub async fn testar(engine: &Achado, raiz: &Path, pasta_saida: &Path, op: &OpcoesTeste) -> Resultado<Value> {
-    // a Erethea tem o teste de agente dela (--agent-test); se ela não conhecer as opções, cai no da Fornalha
-    if engine.programa == externas::Programa::Erethea {
-        if let Some(rel) = testar_na_erethea(engine, raiz, pasta_saida, op).await? {
-            return Ok(rel);
+    // a Erethea tem o teste de agente dela (--agent-test: desempenho, memória, avisos da engine); o da
+    // Fornalha roda junto (o jogador anda, o inimigo reage e cai) e os dois entram no relatório
+    let agente =
+        if engine.programa == externas::Programa::Erethea { testar_na_erethea(engine, raiz, pasta_saida, op).await? } else { None };
+    let mut rel = testar_fornalha(engine, raiz, pasta_saida, op).await?;
+    if let Some(ag) = agente {
+        let passou = rel["passou"] == Value::Bool(true) && ag["passou"] == Value::Bool(true);
+        if let (Some(e), Some(ea)) = (rel["erros"].as_array().cloned(), ag["erros"].as_array()) {
+            let mut todos = e;
+            todos.extend(ea.iter().cloned());
+            rel["erros"] = json!(todos);
         }
+        rel["erethea"] = ag["erethea"].clone();
+        rel["teste"] = json!("fornalha + erethea --agent-test");
+        rel["passou"] = json!(passou);
     }
+    Ok(rel)
+}
+
+async fn testar_fornalha(engine: &Achado, raiz: &Path, pasta_saida: &Path, op: &OpcoesTeste) -> Resultado<Value> {
     match testar_uma_vez(engine, raiz, pasta_saida, op).await {
         Err(e) if e.codigo == "jogo_nao_rodou" && !op.sem_janela => {
             let sem = OpcoesTeste { sem_janela: true, video: false, ..op.clone() };
@@ -441,6 +489,13 @@ async fn testar_uma_vez(engine: &Achado, raiz: &Path, pasta_saida: &Path, op: &O
     rel["engine_caminho"] = json!(caminho_str(&engine.caminho));
     rel["engine_versao"] = json!(engine.versao);
     rel["passou"] = json!(erros.is_empty() && rel["jogador"]["caiu_do_mapa"] != Value::Bool(true));
+    // não reprova (o inimigo pode estar longe do caminho do jogador automático), mas não passa calado
+    let mut avisos = Vec::new();
+    let total = rel["inimigos"]["total"].as_u64().unwrap_or(0);
+    if total > 0 && rel["inimigos"]["perseguiram"].as_u64().unwrap_or(0) == 0 {
+        avisos.push(format!("nenhum dos {total} inimigos reagiu ao jogador no teste (longe do caminho ou sem ver o jogador)"));
+    }
+    rel["avisos"] = json!(avisos);
     Ok(rel)
 }
 
@@ -511,4 +566,16 @@ fn walk_glb(raiz: &Path) -> Vec<PathBuf> {
     }
     v.sort();
     v
+}
+
+#[cfg(test)]
+mod testes_da_saida {
+    use super::*;
+
+    #[test]
+    fn som_do_windows_sem_aparelho_e_ruido() {
+        let saida = "ERROR: Condition \"hr != ((HRESULT)0L)\" is true. Returning: ERR_CANT_OPEN\n\
+                     ERROR: WASAPI: init_output_device error.\nSCRIPT ERROR: de verdade";
+        assert_eq!(erros_da_saida(saida), vec!["SCRIPT ERROR: de verdade".to_string()]);
+    }
 }

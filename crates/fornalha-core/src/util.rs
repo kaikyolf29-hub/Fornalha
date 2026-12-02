@@ -13,6 +13,50 @@ pub fn hide_console(cmd: &mut tokio::process::Command) {
     let _ = cmd;
 }
 
+static METADE_DO_PROCESSADOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// "Metade dos núcleos" (Ajustes → Uso do processador): o trabalho pesado deixa a outra metade para a pessoa.
+pub fn definir_metade_do_processador(metade: bool) {
+    METADE_DO_PROCESSADOR.store(metade, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn metade_do_processador() -> bool {
+    METADE_DO_PROCESSADOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Núcleos para o trabalho pesado no modo "metade" (None = todos).
+pub fn nucleos_do_pesado() -> Option<usize> {
+    metade_do_processador().then(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).div_ceil(2).max(1))
+}
+
+/// Programa pesado (Blender, a IA no processador): sem janela de console e sempre em prioridade baixa (o que a
+/// pessoa está usando vem primeiro; parado, ele usa o processador todo). No modo "metade", as bibliotecas de
+/// conta (PyTorch, NumPy) usam só metade dos núcleos.
+pub fn processo_pesado(cmd: &mut tokio::process::Command) {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: só chama nice(2) no processo filho entre o fork e o exec (seguro para sinal, sem alocar)
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::nice(10);
+                Ok(())
+            });
+        }
+    }
+    if let Some(n) = nucleos_do_pesado() {
+        let n = n.to_string();
+        for k in ["OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"] {
+            cmd.env(k, &n);
+        }
+    }
+}
+
 /// (total, disponível) de RAM em MB.
 pub fn system_memory_mb() -> (u64, u64) {
     #[cfg(target_os = "linux")]
@@ -37,6 +81,57 @@ pub fn system_memory_mb() -> (u64, u64) {
     {
         (0, 0)
     }
+}
+
+/// Programas abertos que costumam segurar a placa de vídeo (ou a memória) junto com a Fornalha: entra na
+/// mensagem quando a placa fica sem memória (teste noturno de 28/11: a Erethea aberta derrubou o motor de imagem).
+pub async fn programas_que_seguram_a_placa() -> Vec<&'static str> {
+    let mut nomes: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    {
+        let mut cmd = tokio::process::Command::new("tasklist");
+        cmd.args(["/FO", "CSV", "/NH"]);
+        hide_console(&mut cmd);
+        if let Ok(Ok(out)) = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output()).await {
+            nomes = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|l| l.split(',').next())
+                .map(|n| n.trim_matches('"').to_string())
+                .collect();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(dir) = std::fs::read_dir("/proc") {
+            nomes =
+                dir.flatten().filter_map(|e| std::fs::read_to_string(e.path().join("comm")).ok()).map(|n| n.trim().to_string()).collect();
+        }
+    }
+    quem_segura_a_placa(&nomes)
+}
+
+/// Dos nomes de processo, quais são programas conhecidos por usar a placa (sem repetir).
+pub fn quem_segura_a_placa(processos: &[String]) -> Vec<&'static str> {
+    const CONHECIDOS: [(&str, &str); 8] = [
+        ("erethea", "a Erethea Engine"),
+        ("ignis", "o Ignis"),
+        ("blender", "o Blender"),
+        ("brave", "o navegador"),
+        ("chrome", "o navegador"),
+        ("msedge", "o navegador"),
+        ("firefox", "o navegador"),
+        ("godot", "a Godot"),
+    ];
+    let mut achados: Vec<&'static str> = Vec::new();
+    for p in processos {
+        let p = p.to_lowercase();
+        for (chave, nome) in CONHECIDOS {
+            if p.contains(chave) && !achados.contains(&nome) {
+                achados.push(nome);
+            }
+        }
+    }
+    achados
 }
 
 pub fn parse_meminfo(text: &str) -> (u64, u64) {
@@ -110,6 +205,14 @@ mod tests {
         let (t, a) = parse_meminfo("MemTotal:       16303428 kB\nMemFree:  100 kB\nMemAvailable:   12000000 kB\n");
         assert_eq!(t, 15921);
         assert_eq!(a, 11718);
+    }
+
+    #[test]
+    fn nomeia_quem_segura_a_placa() {
+        let lista: Vec<String> =
+            ["erethea-4.8.exe", "Ignis.exe", "brave.exe", "chrome.exe", "fornalha.exe"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(quem_segura_a_placa(&lista), vec!["a Erethea Engine", "o Ignis", "o navegador"]);
+        assert!(quem_segura_a_placa(&["explorer.exe".into()]).is_empty());
     }
 
     #[test]

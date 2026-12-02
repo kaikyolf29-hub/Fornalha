@@ -43,6 +43,14 @@ SOFTWARE.
 `app/ui/fontes/archivo.woff2` — The Archivo Project Authors, SIL Open Font
 License 1.1 (texto em `app/ui/fontes/OFL-Archivo.txt`).
 
+## Correção de contato (compilada no programa)
+
+`crates/fornalha-core/kimodo/` — **Kimodo MotionCorrection**, Copyright (c) 2026 NVIDIA CORPORATION &
+AFFILIATES (github.com/nv-tlabs/kimodo, pasta MotionCorrection), Apache License 2.0 (texto em
+`crates/fornalha-core/kimodo/LICENSE`). Modificado pela Fornalha: `fornalha_kimodo.cpp` é o
+`BindingsPython.cpp` exposto como função C, sem pybind11. Usa o **Eigen** (Mozilla Public License 2.0,
+texto em `crates/fornalha-core/kimodo/eigen/COPYING.MPL2`; o código-fonte usado está na mesma pasta).
+
 ## Programas e modelos que a Fornalha usa, mas não leva dentro dela
 
 - **Blender** (GPL) e **Godot** (MIT) / **Erethea Engine**: rodam como programas
@@ -68,6 +76,12 @@ License 1.1 (texto em `app/ui/fontes/OFL-Archivo.txt`).
   armas reais, espionagem e para quem está sob sanções; o aceite é da pessoa, pela janela) e BiRefNet
   (MIT). O fluxo `crates/fornalha-core/comfyui/trellis2_imagem_para_malha.json` é o modelo oficial do
   ComfyUI (Comfy-Org/workflow_templates, licença MIT, Copyright (c) 2023-present Comfy Org).
+- **Captura de movimento por vídeo** (instalada só quando a pessoa aceita a licença NVIDIA e instala pela
+  janela): **GEM-X** e **SOMA-X** (NVIDIA Open Model License; crédito obrigatório "GEM-X e SOMA-X - NVIDIA"),
+  que trazem o codificador DINOv3 ("Built with DINOv3", DINOv3 License da Meta), baixados de
+  huggingface.co/nvidia para a pasta de dados da Fornalha e rodados num processo à parte
+  (`workers/gemx_fornalha.py`). O detector YOLOX do GEM-X (treinado num conjunto só de pesquisa) não é
+  baixado nem usado: a pessoa é achada por subtração de fundo, código da própria Fornalha.
 
 ## Visualizador 3D da janela
 

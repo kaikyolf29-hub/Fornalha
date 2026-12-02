@@ -37,8 +37,10 @@ const FERRAMENTAS = [
   "detect_gpu", "list_quality_levels", "choose_model", "list_models", "record_receipt",
   "list_receipts", "check_licenses", "export_credits",
   "create_character", "generate_concept", "generate_3d", "create_material", "create_skeleton", "generate_animation",
-  "retarget_animation", "generate_sfx", "generate_music", "generate_voice", "generate_blockout", "generate_code",
+  "retarget_animation", "generate_sfx", "generate_music", "generate_voice", "generate_blockout", "generate_map", "create_cutscene", "compare_reference", "generate_code",
   "import_to_engine", "run_test", "plan_request", "queue_job", "list_queue", "cancel_job", "check_style",
+  "list_motions", "apply_motion", "check_motion", "import_motion", "show_skeleton", "edit_skeleton", "dress_character",
+  "show_motion", "edit_motion", "fix_contact", "create_garment", "capture_motion",
 ];
 
 const PASTAS = ["GameDesign", "World", "Characters", "Enemies", "Items", "Weapons", "Animations",
@@ -65,6 +67,8 @@ async function roteiro(client, nomeCliente, quemEsperado, home) {
   const biblia = JSON.parse(fs.readFileSync(path.join(raiz, "game.project.json"), "utf8"));
   confere(biblia.conceito?.genero === "action RPG" && biblia.comercial === true, "bíblia com o conceito e comercial");
   confere(criado.content?.[0]?.type === "text", "resultado também vem em texto (compatível)");
+  const guias = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".mcp.json", ".vscode/mcp.json"];
+  confere(raiz && guias.every((g) => fs.existsSync(path.join(raiz, g))), "o guia para qualquer IA nasce com o projeto");
 
   const atualizado = await client.callTool({
     name: "update_project",

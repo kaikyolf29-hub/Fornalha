@@ -93,7 +93,8 @@ async fn do_zero_ao_jogo_rodando_na_engine() {
     let op = OpcoesTeste {
         segundos: 9.0,
         sem_janela: !tem_tela,
-        sem_placa: true,
+        // FORNALHA_TESTE_COM_PLACA=1: roda com a placa (Forward+), não no modo de compatibilidade
+        sem_placa: std::env::var_os("FORNALHA_TESTE_COM_PLACA").is_none(),
         video: tem_tela && std::env::var_os("FORNALHA_TESTE_VIDEO").is_some(),
     };
     let pasta = std::env::var_os("FORNALHA_TESTE_SAIDA").map(std::path::PathBuf::from).unwrap_or_else(|| tmp.path().join("teste"));
@@ -112,6 +113,176 @@ async fn do_zero_ao_jogo_rodando_na_engine() {
         assert!(!rel["capturas"].as_array().unwrap().is_empty(), "capturas do jogo");
     }
     assert_eq!(rel["passou"], Value::Bool(true));
+}
+
+/// Visual anime pela bíblia: personagem e construções com faixas e contorno, sem erro de shader.
+#[tokio::test]
+async fn visual_anime_pela_biblia() {
+    let (Some(blender), Some(godot)) = (externas::achar_para_teste(Programa::Blender).await, achar_engine().await) else {
+        eprintln!("Blender ou Godot/Erethea não encontrados: teste pulado");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let p = projeto::criar(&NovoProjeto { nome: "Brasa Anime".into(), ..Default::default() }, tmp.path()).unwrap();
+    projeto::atualizar(&p.raiz, &json!({"guia_visual": {"render": "anime"}})).unwrap();
+    let p = projeto::abrir(&p.raiz).unwrap();
+    assert_eq!(p.biblia.guia_visual.extras["render"], "anime");
+    let raiz = p.raiz.clone();
+    let t = Duration::from_secs(600);
+    for (saida, pers) in [
+        ("Characters/aren/aren.glb", json!({"id": "aren", "tipo": "humano", "arma": "espada"})),
+        ("Enemies/orc/orc.glb", json!({"id": "orc", "tipo": "orc", "arma": "martelo"})),
+    ] {
+        let arq = raiz.join(saida);
+        let r = forja::rodar(&blender, tmp.path(), &json!({"tarefa": "personagem", "saida": arq, "previa": false, "personagem": pers}), t)
+            .await
+            .unwrap();
+        std::fs::write(arq.with_extension("forja.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+    }
+    forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "mundo", "saida": raiz.join("World/blockout.glb"), "previa": false, "mundo": {"seed": 2, "areas": [{"id": "vila", "tipo": "vila"}]}}),
+        t,
+    )
+    .await
+    .unwrap();
+    engine::preparar_projeto(&p, godot.versao.as_deref().unwrap_or("")).unwrap();
+    assert!(raiz.join("Scripts/fornalha/anime.gdshader").is_file() && raiz.join("Scripts/fornalha/contorno.gdshader").is_file());
+    engine::escrever_manifesto(&raiz, None, true).unwrap();
+    engine::montar(&godot, &raiz).await.unwrap();
+    let tem_tela = std::env::var_os("DISPLAY").is_some() || cfg!(windows);
+    let op = OpcoesTeste {
+        segundos: 5.0,
+        sem_janela: !tem_tela,
+        sem_placa: std::env::var_os("FORNALHA_TESTE_COM_PLACA").is_none(),
+        video: false,
+    };
+    let pasta = std::env::var_os("FORNALHA_TESTE_SAIDA").map(std::path::PathBuf::from).unwrap_or_else(|| tmp.path().join("teste"));
+    let rel = engine::testar(&godot, &raiz, &pasta, &op).await.unwrap();
+    eprintln!("visual: {} · capturas: {}", rel["visual"], rel["capturas"]);
+    assert_eq!(rel["erros"], json!([]), "shader anime sem erro na engine");
+    assert_eq!(rel["visual"]["render"], "anime");
+    assert!(rel["visual"]["materiais_anime"].as_u64().unwrap() >= 4, "{}", rel["visual"]);
+    assert_eq!(rel["passou"], Value::Bool(true));
+}
+
+/// O mapa da bancada de mapa substitui o blockout: o manifesto aponta para ele, com o início dele.
+#[test]
+fn manifesto_usa_o_mapa_quando_existe() {
+    let tmp = tempfile::tempdir().unwrap();
+    let p = projeto::criar(&NovoProjeto { nome: "Vale".into(), ..Default::default() }, tmp.path()).unwrap();
+    let mapa = p.raiz.join("World/mapa");
+    std::fs::create_dir_all(mapa.join("texturas")).unwrap();
+    std::fs::write(mapa.join("mapa.json"), r#"{"spawn_jogador": [1.0, 2.0, 3.0], "spawn_inimigos": [[4.0, 5.0, 6.0]]}"#).unwrap();
+    std::fs::write(mapa.join("texturas/grama_cor.jpg"), b"jpg").unwrap();
+    let m = engine::escrever_manifesto(&p.raiz, None, false).unwrap();
+    assert_eq!(m["mapa"]["pasta"], "res://World/mapa");
+    assert_eq!(m["mapa"]["texturas"]["grama"]["cor"], "res://World/mapa/texturas/grama_cor.jpg");
+    assert_eq!(m["spawn_jogador"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(m["spawn_inimigos"], json!([[4.0, 5.0, 6.0]]));
+}
+
+/// Bancada de mapa na engine: terreno com colisão pelo mapa de altura (o jogador pisa nele), vegetação
+/// que sobrevive à montagem sem tela, água e construções, sem erro da engine.
+#[tokio::test]
+async fn mapa_da_bancada_na_engine_com_chao_de_verdade() {
+    let (Some(blender), Some(godot)) = (externas::achar_para_teste(Programa::Blender).await, achar_engine().await) else {
+        eprintln!("Blender ou Godot/Erethea não encontrados: teste pulado");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let p = projeto::criar(&NovoProjeto { nome: "Vale".into(), ..Default::default() }, tmp.path()).unwrap();
+    let raiz = p.raiz.clone();
+    let t = Duration::from_secs(600);
+    let arq = raiz.join("Characters/aren/aren.glb");
+    let r = forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "personagem", "saida": arq, "previa": false, "personagem": {"id": "aren", "tipo": "humano"}}),
+        t,
+    )
+    .await
+    .unwrap();
+    std::fs::write(arq.with_extension("forja.json"), serde_json::to_vec(&r).unwrap()).unwrap();
+    let plano = json!({"tamanho_m": 192, "seed": 4, "rio": true, "regioes": [{"id": "vila", "tipo": "vila"}, {"id": "mata", "tipo": "bosque", "posicao": "norte"}]});
+    let m =
+        forja::rodar(&blender, tmp.path(), &json!({"tarefa": "mapa", "saida": raiz.join("World/mapa"), "plano": plano, "fotos": false}), t)
+            .await
+            .unwrap();
+    assert_eq!(m["medidas"]["aprovado"], true, "{}", m["medidas"]);
+    // cena curta: uma fala (WAV de teste com a curva da boca, sem o Ignis) e um plano aberto
+    let dub = raiz.join("Audio/dublagem");
+    std::fs::create_dir_all(&dub).unwrap();
+    std::fs::write(dub.join("aren_01.wav"), comum::wav_de_teste(1.0)).unwrap();
+    let curva: Vec<f64> = (0..30).map(|i| ((i as f64) * 0.7).sin().abs()).collect();
+    std::fs::write(dub.join("aren_01.boca.json"), json!({"quadros_por_segundo": 30, "abertura": curva}).to_string()).unwrap();
+    std::fs::create_dir_all(raiz.join("Cutscenes")).unwrap();
+    let cena = json!({"id": "abertura", "linhas": [
+        {"quem": "aren", "texto": "A vila precisa de ajuda.", "audio": "res://Audio/dublagem/aren_01.wav", "segundos": 1.0, "camera": "close", "duracao": 1.3},
+        {"quem": "aren", "texto": "", "camera": "aberto", "duracao": 1.0}]});
+    std::fs::write(raiz.join("Cutscenes/abertura.cena.json"), cena.to_string()).unwrap();
+    engine::preparar_projeto(&p, godot.versao.as_deref().unwrap_or("")).unwrap();
+    let man = engine::escrever_manifesto(&raiz, None, false).unwrap();
+    assert_eq!(man["mapa"]["pasta"], "res://World/mapa");
+    let montado = engine::montar(&godot, &raiz).await.unwrap();
+    assert_eq!(montado["erros_da_engine"], json!([]), "{montado}");
+    let mundo = std::fs::read_to_string(raiz.join("World/mundo.tscn")).unwrap();
+    assert!(mundo.contains("transformacoes = PackedFloat32Array"), "as posições da vegetação ficaram na cena");
+    assert!(mundo.contains("Foto_vila"), "pontos de foto");
+    assert!(raiz.join("World/mapa/colisao.res").is_file(), "colisão pelo mapa de altura");
+    let tem_tela = std::env::var_os("DISPLAY").is_some() || cfg!(windows);
+    let op = OpcoesTeste {
+        segundos: 6.0,
+        sem_janela: !tem_tela,
+        sem_placa: std::env::var_os("FORNALHA_TESTE_COM_PLACA").is_none(),
+        video: false,
+    };
+    let pasta = std::env::var_os("FORNALHA_TESTE_SAIDA").map(std::path::PathBuf::from).unwrap_or_else(|| tmp.path().join("teste_mapa"));
+    let rel = engine::testar(&godot, &raiz, &pasta, &op).await.unwrap();
+    eprintln!("relatório do mapa: {}", serde_json::to_string_pretty(&rel).unwrap());
+    assert_eq!(rel["erros"], json!([]), "a engine não pode dar erro");
+    assert_eq!(rel["jogador"]["caiu_do_mapa"], false);
+    assert_eq!(rel["jogador"]["no_chao"], true, "o jogador pisa no terreno do mapa");
+    assert!(rel["jogador"]["andou_m"].as_f64().unwrap() > 2.0, "{}", rel["jogador"]);
+    let cc = &rel["cena_curta"];
+    assert_eq!(cc["terminou"], true, "a cena curta tocou até o fim: {cc}");
+    assert_eq!(cc["linhas"].as_array().unwrap().len(), 2);
+    assert!(cc["linhas"].as_array().unwrap().iter().all(|l| l["achou_quem"] == true), "{cc}");
+    // a boca só mexe em quem tem rosto (o humano MakeHuman tem; o procedural da Forja, não)
+    let com_rosto = cc["linhas"].as_array().unwrap().iter().any(|l| l["fala"] == true && l["tem_rosto"] == true);
+    assert_eq!(cc["boca_mexeu"], com_rosto, "a boca acompanha a fala de quem tem rosto: {cc}");
+    assert_eq!(cc["jogador_voltou"], true, "o controle volta ao jogador");
+}
+
+#[tokio::test]
+async fn sem_mapa_nem_blockout_o_jogo_ganha_um_chao_simples() {
+    // teste noturno de 28/11: só o personagem, sem mundo → o jogador caía até y = −490
+    let (Some(blender), Some(godot)) = (externas::achar_para_teste(Programa::Blender).await, achar_engine().await) else {
+        eprintln!("Blender ou Godot/Erethea não encontrados: teste pulado");
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let p = projeto::criar(&NovoProjeto { nome: "Sem Mundo".into(), ..Default::default() }, tmp.path()).unwrap();
+    let raiz = p.raiz.clone();
+    let arq = raiz.join("Characters/aren/aren.glb");
+    forja::rodar(
+        &blender,
+        tmp.path(),
+        &json!({"tarefa": "personagem", "saida": arq, "previa": false, "personagem": {"id": "aren", "tipo": "humano", "arma": "espada"}}),
+        Duration::from_secs(600),
+    )
+    .await
+    .unwrap();
+    engine::preparar_projeto(&p, godot.versao.as_deref().unwrap_or("")).unwrap();
+    engine::escrever_manifesto(&raiz, None, false).unwrap();
+    let montado = engine::montar(&godot, &raiz).await.unwrap();
+    assert_eq!(montado["erros_da_engine"], json!([]), "{montado}");
+    let mundo = std::fs::read_to_string(raiz.join("World/mundo.tscn")).unwrap();
+    assert!(mundo.contains("ChaoSimples"), "o mundo sem mapa ganhou o chão simples");
+    let op = OpcoesTeste { segundos: 6.0, sem_janela: true, sem_placa: true, video: false };
+    let rel = engine::testar(&godot, &raiz, &tmp.path().join("teste"), &op).await.unwrap();
+    assert_eq!(rel["jogador"]["caiu_do_mapa"], false, "{}", rel["jogador"]);
 }
 
 async fn achar_engine() -> Option<externas::Achado> {
@@ -146,8 +317,9 @@ async fn scripts_do_jogo_compilam_na_engine() {
     }
 }
 
-/// Pedido da Erethea: o run_test chama `--agent-test=<pasta>` e lê `<pasta>/report.json`;
-/// saída 2 (opções desconhecidas) cai no teste_automatico da Fornalha.
+/// Pedido da Erethea: o run_test chama `--agent-test=<pasta>` e lê `<pasta>/report.json`, e roda junto o
+/// teste_automatico da Fornalha (o jogador anda, o inimigo reage); saída 2 (opções desconhecidas) fica só
+/// com o da Fornalha.
 #[cfg(unix)]
 #[tokio::test]
 async fn erethea_usa_o_teste_de_agente_dela() {
@@ -158,7 +330,8 @@ async fn erethea_usa_o_teste_de_agente_dela() {
     let falsa = tmp.path().join("erethea");
     std::fs::write(
         &falsa,
-        "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --agent-test=*) d=\"${a#--agent-test=}\";; --agent-test-seconds=*) s=\"${a#--agent-test-seconds=}\";; esac; done\n\
+        "#!/bin/sh\nf=\nfor a in \"$@\"; do [ \"$f\" = 1 ] && { mkdir -p \"$a\"; printf '{\"jogador\": {\"andou_m\": 5, \"caiu_do_mapa\": false}}' > \"$a/relatorio.json\"; exit 0; }\n\
+         case \"$a\" in --fornalha-teste) f=1;; --agent-test=*) d=\"${a#--agent-test=}\";; --agent-test-seconds=*) s=\"${a#--agent-test-seconds=}\";; esac; done\n\
          [ -z \"$d\" ] && exit 2\nmkdir -p \"$d\"\nprintf '{\"passou\": true, \"segundos\": %s, \"quadros\": 240}' \"$s\" > \"$d/report.json\"\nexit 0\n",
     )
     .unwrap();
@@ -166,8 +339,9 @@ async fn erethea_usa_o_teste_de_agente_dela() {
     let eng = externas::Achado { programa: Programa::Erethea, caminho: falsa.clone(), versao: Some("4.8-erethea".into()) };
     let op = OpcoesTeste { segundos: 4.0, sem_janela: true, ..Default::default() };
     let rel = engine::testar(&eng, &raiz, &tmp.path().join("saida"), &op).await.unwrap();
-    assert_eq!(rel["teste"], "erethea --agent-test");
-    assert_eq!(rel["passou"], true);
+    assert_eq!(rel["teste"], "fornalha + erethea --agent-test");
+    assert_eq!(rel["passou"], true, "{rel}");
+    assert_eq!(rel["jogador"]["andou_m"], 5, "o teste da Fornalha também rodou: {rel}");
     assert_eq!(rel["erethea"]["quadros"], 240);
     assert_eq!(rel["erethea"]["segundos"], 4);
     // Erethea antiga (sai com 2): a Fornalha tenta o teste dela (que aqui não roda, pois a "engine" é falsa)

@@ -83,6 +83,12 @@ pub struct Dependencia {
 pub struct GrupoAceite {
     pub nome: String,
     pub texto: String,
+    /// o que o aceite libera na Fornalha, dito na hora de aceitar
+    #[serde(default)]
+    pub libera: String,
+    /// a página da licença, para ler antes
+    #[serde(default)]
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -132,8 +132,103 @@ func _capturar(n: int) -> void:
 		_capturas.append(caminho)
 
 
+## Uma foto de cada ponto do mapa (bancada de mapa), com o FPS ali: a IA olha e ajusta.
+func _fotos_do_mapa() -> Array:
+	var fotos := []
+	var pontos := get_tree().get_nodes_in_group("foto_mapa")
+	if pontos.is_empty() or DisplayServer.get_name() == "headless":
+		return fotos
+	var anterior := get_viewport().get_camera_3d()
+	var escondidas := []  # a foto do mapa sai sem a interface do jogo
+	for c in get_tree().current_scene.find_children("*", "CanvasLayer", true, false):
+		if not c.is_queued_for_deletion() and (c as CanvasLayer).visible:
+			(c as CanvasLayer).visible = false
+			escondidas.append(c)
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	cam.far = 3000.0
+	get_tree().current_scene.add_child(cam)
+	for p in pontos:
+		cam.global_transform = (p as Node3D).global_transform
+		cam.make_current()
+		var soma := 0.0
+		var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+		var quadros := 8 if compat else 24  # no Forward+, a luz global (SDFGI) e a névoa precisam assentar
+		var descarte := floori(quadros / 3.0)
+		for i in quadros:
+			await get_tree().process_frame
+			if i >= descarte:
+				soma += Engine.get_frames_per_second()
+		var img := get_viewport().get_texture().get_image()
+		var nome := String(p.name).trim_prefix("Foto_")
+		var caminho := pasta.path_join("mapa_%s.png" % nome)
+		if img and not img.is_empty() and img.save_png(caminho) == OK:
+			fotos.append({"id": nome, "imagem": caminho, "fps": snappedf(soma / float(quadros - descarte), 0.1)})
+	cam.queue_free()
+	for c in escondidas:
+		if is_instance_valid(c):  # a legenda da cena curta pode ter saído enquanto isso
+			c.visible = true
+	if anterior:
+		anterior.make_current()
+	return fotos
+
+
+## A primeira cena curta do projeto (res://Cutscenes), com uma foto de cada linha.
+func _cena_curta() -> Dictionary:
+	var cenas := get_node_or_null("/root/CenasCurtas")
+	var dir := DirAccess.open("res://Cutscenes")
+	if cenas == null or dir == null:
+		return {}
+	var achada := ""
+	for arq in dir.get_files():
+		if arq.ends_with(".cena.json"):
+			achada = arq.trim_suffix(".cena.json")
+			break
+	if achada == "":
+		return {}
+	var fotos := []
+	var tela := DisplayServer.get_name() != "headless"
+	cenas.tocar(achada)
+	var n := 0
+	var limite := 0.0
+	while cenas.tocando and limite < 40.0:
+		await get_tree().process_frame
+		limite += get_process_delta_time()
+		var linhas: Array = cenas.relatorio.get("linhas", [])
+		if tela and linhas.size() > n:
+			n = linhas.size()
+			for i in 6:
+				await get_tree().process_frame
+			var img := get_viewport().get_texture().get_image()
+			var caminho := pasta.path_join("cena_%s_%02d.png" % [achada, n])
+			if img and not img.is_empty() and img.save_png(caminho) == OK:
+				fotos.append(caminho)
+	var r: Dictionary = cenas.relatorio.duplicate(true)
+	r["terminou"] = not cenas.tocando
+	r["fotos"] = fotos
+	r["jogador_voltou"] = _jogador == null or not _jogador.get("em_cena")
+	return r
+
+
+## O visual em uso (bíblia) e quantas peças estão com o material anime (o teste confere que trocou).
+func _visual() -> Dictionary:
+	var fisica = load("res://Scripts/fornalha/fisica.gd")
+	var n := 0
+	var cena := get_tree().current_scene
+	if cena:
+		for no in cena.find_children("*", "MeshInstance3D", true, false):
+			var mi := no as MeshInstance3D
+			for i in mi.get_surface_override_material_count():
+				var m := mi.get_surface_override_material(i) as ShaderMaterial
+				if m and m.shader and m.shader.resource_path.ends_with("anime.gdshader"):
+					n += 1
+	return {"render": fisica.render(), "materiais_anime": n}
+
+
 func _terminar() -> void:
 	ativo = false
+	var cena_curta := await _cena_curta()
+	var fotos_mapa := await _fotos_do_mapa()
 	var media := 0.0
 	for f in _fps:
 		media += f
@@ -146,6 +241,9 @@ func _terminar() -> void:
 		"cena": get_tree().current_scene.scene_file_path if get_tree().current_scene else "",
 		"engine": Engine.get_version_info(),
 		"capturas": _capturas,
+		"fotos_mapa": fotos_mapa,
+		"cena_curta": cena_curta,
+		"visual": _visual(),
 		"jogador": {},
 		"inimigos": {"total": _total_inimigos, "vivos": 0, "perseguiram": _perseguiram.size()},
 	}

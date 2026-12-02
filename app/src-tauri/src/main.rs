@@ -63,14 +63,24 @@ fn iniciar_registro(paths: &Paths, nome: &str) {
     }
 }
 
+/// Pilha das threads que rodam as ferramentas (o despachante assíncrono delas é grande).
+const PILHA: usize = 32 * 1024 * 1024;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let paths = Paths::from_env();
     if args.iter().any(|a| a == ARG_MCP) {
         // Saída padrão só para o protocolo; registros vão para arquivo.
         iniciar_registro(&paths, "mcp.log");
-        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("runtime do MCP");
-        let r = rt.block_on(fornalha_core::mcp::servir_stdio(Fornalha::new(paths)));
+        // pilha grande: o despachante das ferramentas é um future grande (no Windows a principal tem 1 MB)
+        let t = std::thread::Builder::new()
+            .stack_size(PILHA)
+            .spawn(move || {
+                let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(PILHA).build().expect("runtime do MCP");
+                rt.block_on(fornalha_core::mcp::servir_stdio(Fornalha::new(paths)))
+            })
+            .expect("thread do MCP");
+        let r = t.join().map_err(|_| ()).and_then(|r| r.map_err(|_| ()));
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
     if args.iter().any(|a| a == ARG_JANELA) {
@@ -164,6 +174,8 @@ mod nucleo {
         Json(json!({
             "app": APP_NAME,
             "versao": APP_VERSION,
+            "compilacao": fornalha_core::consts::COMPILACAO.chars().take(7).collect::<String>(),
+            "data_compilacao": fornalha_core::consts::DATA_DA_COMPILACAO,
             "fase": fornalha_core::consts::FASE,
             "exe": exe,
             "porta": porta,
@@ -179,9 +191,11 @@ mod nucleo {
             "pasta_projetos_escolhida": cfg.pasta_projetos.is_some(),
             "nivel_da_maquina": cfg.nivel,
             "noite": cfg.noite,
+            "processador": cfg.processador.clone().unwrap_or_else(|| "inteiro".into()),
             "estilo_janela": cfg.estilo_janela.unwrap_or_else(|| "auto".into()),
             "estudio": cfg.estudio,
             "grupos_de_aceite": f.catalogo.grupos_de_aceite,
+            "acesso": fornalha_core::acesso::situacao(&f.paths),
         }))
     }
 
@@ -214,6 +228,9 @@ mod nucleo {
                         .into_response()
                 }
             }
+        }
+        if let Some(u) = v.get("processador").and_then(|u| u.as_str()) {
+            r = r.and(f.definir_processador(u));
         }
         if let Some(e) = v.get("estilo_janela") {
             let estilo = e.as_str().filter(|s| fornalha_core::janela::ESTILOS.contains(s) && *s != "auto").map(String::from);
@@ -290,12 +307,13 @@ mod nucleo {
                 let det = f.deteccao(false).await;
                 let mut c = comfyui::caminho_para(&det);
                 if c.backend == "vulkan" {
-                    // o TRELLIS.2 roda no ComfyUI (PyTorch): sem CUDA nem ROCm, no processador (lento)
-                    c.backend = "cpu";
-                    c.motivo = format!("{} — o 3D pela IA roda no processador (pode levar horas)", c.motivo);
+                    // o TRELLIS.2 roda no ComfyUI (PyTorch): sem CUDA nem ROCm, no processador (horas), numa
+                    // instalação à parte; o motor de imagem pelo Vulkan continua na placa
+                    comfyui::instalar_3d_no_processador(&f.paths, &c, f.porta_comfyui()).await
+                } else {
+                    c.tres_d = true;
+                    comfyui::instalar(&f.paths, &c, f.porta_comfyui()).await
                 }
-                c.tres_d = true;
-                comfyui::instalar(&f.paths, &c, f.porta_comfyui()).await
             }
             Some("abrir") => comfyui::abrir(&f.paths, f.porta_comfyui()).await.map(|e| json!(e)),
             _ => return (StatusCode::BAD_REQUEST, Json(json!({"erro": {"mensagem": "Ação desconhecida."}}))).into_response(),
@@ -307,6 +325,14 @@ mod nucleo {
     }
 
     /// Baixar um pacote de conteúdo CC0: só a pessoa, pela janela (fala com sites de fora).
+    /// Instalar o Python 3.12 pelo winget (só para o usuário): só a pessoa, pelo botão da janela.
+    async fn instalar_python(State(c): State<Canal>) -> Response {
+        match fornalha_core::workers::instalar_python(&c.fornalha.paths).await {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
     async fn baixar_pacote(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
         use fornalha_core::pacotes::{self, Pacote};
         let Some(p) = v["id"].as_str().and_then(Pacote::de_id) else {
@@ -324,8 +350,9 @@ mod nucleo {
         let p = match v["id"].as_str() {
             Some("blender") => Programa::Blender,
             Some("godot") => Programa::Godot,
+            Some("erethea") => Programa::Erethea,
             _ => {
-                return (StatusCode::BAD_REQUEST, Json(json!({"erro": {"mensagem": "A Fornalha baixa só o Blender e a Godot."}})))
+                return (StatusCode::BAD_REQUEST, Json(json!({"erro": {"mensagem": "A Fornalha baixa o Blender, a Godot e a Erethea."}})))
                     .into_response()
             }
         };
@@ -344,6 +371,65 @@ mod nucleo {
         }
     }
 
+    /// Cérebro por API (Claude, Gemini): ligar, guardar a chave e escolher o modelo — só a pessoa, pela janela.
+    async fn cerebro_api(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
+        let id = v["provedor"].as_str().unwrap_or("");
+        let r = if v["atualizar_lista"] == true {
+            fornalha_core::cerebro_api::atualizar_modelos(&c.fornalha.paths, id).await
+        } else {
+            fornalha_core::cerebro_api::definir(
+                &c.fornalha.paths,
+                id,
+                v["ligada"].as_bool(),
+                v["chave"].as_str().map(String::from),
+                v["modelo"].as_str().map(String::from),
+            )
+        };
+        match r {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
+    /// "Pedir à IA": o cérebro por API conduz as ferramentas (gasta o crédito da pessoa: só pela janela).
+    async fn pedir_ia(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
+        if v["parar"] == true {
+            c.fornalha.conversa_ia().parar();
+            return Json(c.fornalha.conversa_ia().ver()).into_response();
+        }
+        match fornalha_core::cerebro_api::pedir(c.fornalha.clone(), v["pedido"].as_str().unwrap_or(""), v["teto_usd"].as_f64()) {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
+    /// Versão de teste e chave de ativação: só a pessoa ativa, pela janela (a chave é conferida aqui, sem internet).
+    async fn acesso(State(c): State<Canal>, Json(v): Json<Value>) -> Response {
+        let paths = &c.fornalha.paths;
+        let r = if v.get("desativar").and_then(|d| d.as_bool()) == Some(true) {
+            fornalha_core::acesso::desativar(paths)
+        } else {
+            fornalha_core::acesso::ativar(paths, v.get("chave").and_then(|k| k.as_str()).unwrap_or(""))
+        };
+        match r {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"erro": e}))).into_response(),
+        }
+    }
+
+    async fn ver_acesso(State(c): State<Canal>) -> Json<Value> {
+        Json(fornalha_core::acesso::situacao(&c.fornalha.paths))
+    }
+
+    async fn ver_pedido_ia(State(c): State<Canal>) -> Json<Value> {
+        Json(c.fornalha.conversa_ia().ver())
+    }
+
+    /// Sinal leve (sem consultar a placa nem os programas): a janela confere a cada poucos segundos.
+    async fn sinal(State(c): State<Canal>) -> Json<Value> {
+        Json(c.fornalha.sinal_de_mudanca())
+    }
+
     /// Canal exclusivo da janela: a mesma API (como "pessoa") + rotas que só a pessoa usa.
     async fn servir_canal_janela(app: AppHandle) {
         let st = app.state::<Estado>();
@@ -354,13 +440,18 @@ mod nucleo {
                 axum::Router::new()
                     .route("/janela/esperar-foco", get(esperar_foco))
                     .route("/janela/info", get(info))
+                    .route("/janela/sinal", get(sinal))
                     .route("/janela/estudio", post(definir_estudio))
                     .route("/janela/ajustes", post(definir_ajustes))
                     .route("/janela/modelo-de-placa", post(modelo_de_placa))
                     .route("/janela/pacote", post(baixar_pacote))
+                    .route("/janela/python", post(instalar_python))
                     .route("/janela/programa", post(baixar_programa))
                     .route("/janela/api", post(api_paga))
+                    .route("/janela/cerebro", post(cerebro_api))
+                    .route("/janela/pedir-ia", post(pedir_ia).get(ver_pedido_ia))
                     .route("/janela/comfyui", post(comfyui))
+                    .route("/janela/acesso", post(acesso).get(ver_acesso))
                     .with_state(canal),
             )
             .layer(middleware::from_fn_with_state(senha, checar_senha));
@@ -410,6 +501,10 @@ mod nucleo {
 
     pub fn rodar(paths: Paths, minimizado: bool) {
         tracing::info!("{APP_NAME} {APP_VERSION} iniciando (minimizado: {minimizado})");
+        // as ferramentas (API e MCP por HTTP) rodam em threads com pilha grande
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(PILHA).build().expect("runtime da Fornalha");
+        tauri::async_runtime::set(rt.handle().clone());
+        let _rt = rt;
         let app = tauri::Builder::default()
             .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| abrir_janela(app)))
             .setup(move |app| {
@@ -526,6 +621,8 @@ mod janela {
             "https://www.blender.org/download/",
             "https://godotengine.org/",
             "https://github.com/kaikyolf29-hub/",
+            // loja (comprar, procurar atualização, apoiar): só abre o navegador, a Fornalha não fala com o site
+            fornalha_core::acesso::SITE,
         ];
         if !permitido.iter().any(|p| url.starts_with(p)) {
             return Err("link não permitido".into());

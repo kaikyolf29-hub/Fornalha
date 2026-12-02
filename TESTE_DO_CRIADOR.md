@@ -9,9 +9,15 @@ passo diz o que fazer e o que deve acontecer. Se algo der diferente, tire um pri
 2. Clique na execução mais recente com ✓ verde e, em *Artifacts*, baixe **fornalha-windows**.
 3. Extraia o zip e rode o `Fornalha_0.1.0_x64-setup.exe`.
    - Se aparecer "O Windows protegeu o computador": **Mais informações → Executar assim mesmo** (ainda sem assinatura digital).
+   - **Windows 11 com o Controle Inteligente de Aplicativos (Smart App Control) ligado** (teste de 25/11 na
+     RX 580): ele não tem o botão "Executar assim mesmo"; decide arquivo por arquivo se o programa sem
+     assinatura pode rodar. O instalador, a Fornalha, o `fornalha-cli` e o motor de imagem rodaram, mas os
+     binários de teste do `cargo test` foram barrados (`os error 4551`). Não desligue a proteção por causa
+     da Fornalha: a assinatura digital dos executáveis está prevista para a Fase 5. Para testar o jogo com a
+     placa sem o `cargo test`, use `fornalha-cli chamar run_test` (ou o botão Testar da janela).
    - **Esperado:** não pede administrador; ao terminar, a Fornalha abre.
 4. Para gerar 3D e testar o jogo, a Fornalha usa programas de fora (grátis): o **Blender** e a **Godot**
-   (ou a sua **Erethea Engine**). Em **Máquina → Programas**, clique em **Baixar 5.2.4 (≈ 420 MB)** no
+   (ou a sua **Erethea Engine**). Em **Máquina → Programas**, clique em **Baixar 5.3.0 (≈ 430 MB)** no
    Blender e **Baixar 4.6.1 (≈ 70 MB)** na Godot. **Esperado:** "Baixando… N MB" e, no fim, o caminho
    em `…\Fornalha\dados\ferramentas\…` com a versão. A Fornalha confere a soma publicada pelo Blender
    e pela Godot antes de usar. Se você já tem os dois instalados, ela acha sozinha; se não achar,
@@ -124,6 +130,148 @@ Provado no CI (no processador, horas) e com vídeos aqui; falta provar no seu PC
 3. **Cavaleiro da IA correndo e atacando (24/11):** os braços se movem como armadura (sem pano preso na
    manopla), a espada fica no punho nos golpes e a barra da sobreveste fica de pé na corrida (antes abria
    um "lençol" quando o joelho subia). Me diga se alguma placa do braço esquerdo, o da bainha, se solta.
+
+## 9d. Referência, cabelo, barba e montagem por peças (novo em 26/11)
+Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a imagem de referência e peça:
+1. *"Faça este personagem"* (ex.: a foto do Joel). **Esperado:** a IA chama `create_character` com
+   `referencia`, `cabelo` (penteado, cor, volume, ondulação), `barba` (tipo, cor, comprimento), `idade`;
+   a resposta traz a `comparacao` (imagem lado a lado em `ai/comparacoes/`). Ela ajusta e gera de novo.
+   **Olhe:** o cabelo não parece capacete nem cola (mechas, volume, fios na ponta), a testa sem mancha
+   clara, a barba saindo da pele (não colada). Dê a sua nota de 0 a 100 e o que falta.
+2. *"Faça esta espada"* (uma imagem de arma). **Esperado:** `generate_3d` com `pecas` (lâmina com gume,
+   guarda, cabo, pomo) e `referencia`; a comparação volta junto. A lâmina tem fio (afina na borda).
+3. *"Faça uma casa como esta e use na vila do mapa."* **Esperado:** `generate_3d` (objeto, `pecas`) e
+   `generate_map` com `regioes[].casas`; na foto da vila no `run_test` aparecem as casas montadas.
+4. No jogo (Forward+, na placa): o cabelo com TAA (sem granulado) e a barba. **Me diga:** granulado, fios
+   piscando, o cabelo atravessando a cabeça ao andar.
+5. **Jogo de prova** (opcional, ~30 min): `node testes/mcp-e2e/jogo_de_prova.mjs <fornalha-cli>` faz um jogo
+   pequeno inteiro só pelo MCP (herói com barba, três inimigos, espada e casa por peças, mapa com vila,
+   floresta e cripta, música, efeitos, cena curta) e testa na engine. **Esperado:** "Jogo de prova completo".
+
+## 9e. Estúdio 3D, roupa no manequim e soco (novo na noite de 26/11)
+1. **Estúdio 3D** (janela → Movimento → *Abrir o personagem no estúdio*). **Esperado:** o personagem gira com
+   o mouse, *Tocar* anima, a régua do tempo anda quadro a quadro (← →), as bolinhas dos ossos aparecem (as
+   reprovadas em vermelho depois de *Conferir esta animação*), o rastro colorido da mão e do pé e da ponta
+   da arma, chão em quadrados. Escolha um osso, gire (arrastando ou nos botões de 5°), *Gravar como nova*.
+   **Me diga:** se ficou leve na RX 580 (girar e tocar sem engasgar), se o giro gravado bate com o que você
+   viu, e o que falta para você ajustar um movimento sozinho.
+2. *"Faça um manequim e, em cima dele, a armadura do templário desta imagem; vista e ponha um soco."* (com a
+   referência). **Esperado:** `create_character` (roupa `manequim`) → `create_garment` (partes, imagens
+   sozinha e no manequim de barro) → `dress_character` → `check_motion` → `apply_motion` (soco do ACCAD,
+   punho fechado) → `show_motion` (quadros grandes). **Olhe:** pele furando a roupa, placa esticando no
+   cotovelo, cruz descolando da saia, mão aberta no soco. **Nota de 0 a 100** para a armadura e para o soco.
+3. *"Mostre o soco em anime."* **Esperado:** `show_motion` com `estilo: "anime"` (dois tons e contorno).
+4. **3D pela IA no processador** (Máquina → Motor de imagem → *Instalar o 3D pela IA (no processador)*, depois
+   do aceite do DINOv3 em Licenças). **Esperado:** o motor de imagem pelo Vulkan continua (a imagem segue
+   rápida na RX 580) e aparece a linha "3D pela IA no processador: instalado". Peça um personagem no nível
+   **Máximo** na fila da noite. **Me diga:** quanto tempo levou no Ryzen 5 5500 e como ficou a malha.
+
+## 9f. Caminho grátis no Máximo: quatro vistas, cabelo fio a fio e Erethea (novo em 27/11)
+1. **Personagem pelo 3D da IA no processador, nível Máximo** (fila da noite; sem placa NVIDIA e sem API).
+   **Esperado:** depois da malha do TRELLIS.2, a Fornalha faz as **quatro vistas**: a malha vista de frente,
+   dos lados e de costas, a frente pelo próprio conceito, os lados e as costas refinados pelo Z-Image (no
+   processador) e o **rosto em close**; tudo volta na textura (4096 no Máximo). Na pasta do personagem fica
+   `<id>_vistas/` com as imagens. **Olhe:** o rosto (olhos e boca no lugar, não manchas), o tecido e o couro
+   parecidos com o conceito, sem remendo nem linha clara na roupa, os pés sem o chão do estúdio. **Me
+   diga:** quanto tempo as vistas levaram no Ryzen 5 5500 e uma nota de 0 a 100 comparando com o conceito.
+2. **Qualquer item do jogo pelo processador** (*"faça um baú de madeira com ferragens de ferro, 0,7 m"*, ou
+   com uma imagem sua; nível Máximo, na fila da noite). **Esperado:** `generate_3d` com `pedido` faz o
+   conceito, o 3D pela IA no processador, as quatro vistas e o item limpo em Items/ (ou Weapons/). **Me
+   diga:** o tempo no Ryzen 5 5500 e uma nota de 0 a 100 comparando com o conceito.
+3. **Cabelo fio a fio na Erethea** (personagem humano de cabelo comprido no nível Máximo, montado na
+   Erethea 1.0.3 ou mais nova). **Esperado:** na Erethea o cabelo aparece fio a fio (os cards somem); na
+   Godot comum, os cards de sempre. **Olhe:** a coroa perto da risca (saía escura no renderizador de compatibilidade; a
+   Erethea 1.0.3 corrigiu: me diga se na RX 580 ficou clara).
+4. **Erethea pelo botão** (Máquina → Programas → Erethea → *Baixar*). **Esperado:** baixa o instalador
+   1.0.3, confere a soma e instala sem perguntar dentro da pasta da Fornalha.
+
+## 9g. Uso do processador, cérebro por API, regras do corpo e o teste dos dois juntos (novo na noite de 27/11)
+1. **Trabalhar enquanto a Fornalha gera** (Ajustes → Uso do processador → *Metade dos núcleos*; peça um item
+   no Máximo). **Esperado:** o Gerenciador de Tarefas mostra o Blender/Python em prioridade *Abaixo do normal*
+   e o PC continua usável (navegador, editor). **Me diga:** se travou alguma coisa e quanto a geração demorou
+   a mais com metade dos núcleos.
+2. **Cérebro por API (Agentes → Cérebro por API)**: cole a chave da Anthropic (Console → API Keys), deixe o
+   *Claude Haiku 5.5 — econômico*, clique em *Atualizar lista* e ligue. Em **Pedir à IA**, com teto US$ 0,50:
+   *"olhe o estado da Fornalha e me diga o que falta instalar"*. **Esperado:** o passo a passo aparece
+   (chamou get_status, resultado, resposta) e o gasto fica em centavos. Depois: *"faça um plano para um
+   ferreiro que martela na bigorna, aplique o movimento e confira"*. **Me diga:** o gasto mostrado, se bate
+   com o Console da Anthropic, e se a resposta fez sentido. (O Gemini é igual, com a chave do AI Studio; no
+   plano grátis o Google lê o que você manda.)
+3. **Plano sem o Ignis:** com o Ignis fechado e o Claude ligado, `plan_request` pelo Claude Code.
+   **Esperado:** `origem: "cerebro"` e `cerebro: "api:claude-haiku-5-5"` no resultado.
+4. **Regras do corpo:** num personagem com dedos (humano realista), `check_motion` com `corrigir`.
+   **Esperado:** no resultado, `regras_do_corpo` e, em cada clipe, `dedos_por_mao: 5`; captura do ACCAD que
+   tremia sai suavizada. **Olhe** no Estúdio 3D as mãos no soco e no "pegar": dedo nenhum dobrado para trás.
+5. **Os dois juntos (Fornalha + Erethea):** com a Erethea 1.0.3 ou mais nova instalada pelo botão,
+   (a) crie um projeto pequeno na Fornalha (um personagem humano Máximo com cabelo comprido, um baú e a vila
+   de blockout); (b) `import_to_engine` e `run_test` com a Erethea escolhida; (c) abra o projeto no editor da
+   Erethea: o personagem anda, o cabelo aparece fio a fio, o mapa monta sozinho (`montar.gd`); (d) ligue os
+   dois MCP no Claude Code (`claude mcp add` da Fornalha, em Agentes, e o da Erethea) e peça *"mude a cor da
+   capa do personagem na Fornalha e mostre na Erethea"*. **Me diga:** o que abriu, o que não abriu, e as
+   imagens do `take_screenshot` da Erethea.
+
+## 9h. O que o teste noturno pediu e os pedidos de 28/11 (novo na tarde de 28/11)
+1. **Galeria:** clique num cartão de cada tipo (personagem, item, mapa, música, efeito, vídeo). **Esperado:**
+   3D abre no visualizador, imagem abre grande, áudio toca com controles no próprio cartão; "Abrir" abre no
+   programa do Windows (música longa e vídeo vão direto para o player). **Me diga:** o que não abriu.
+2. **Montar na engine:** em Testar, *Montar na engine*. **Esperado:** depois de montar, a **Erethea abre com o
+   projeto** (sem a janela preta do console); clicar de novo não abre uma segunda Erethea. O botão *Abrir na
+   engine* abre direto. O cartão de cima mostra "Erethea Engine 1.0.3 · 4.8.beta".
+3. **Níveis:** em Máquina → Os 4 níveis. **Esperado:** um cartão por nível dizendo o que muda, o
+   **recomendado para esta máquina** (no seu PC: Qualidade, pela RAM de 16 GB) e *Usar o recomendado*.
+   **Me diga:** se a explicação de cada um ficou clara.
+4. **Teste Bruto rápido:** Máquina → Teste Bruto → *Rápido*, *Qualidade*. **Esperado:** antes de começar, a
+   janela diz quanto deve levar (no seu PC, perto de 1 h com os 4 casos por causa das imagens pelo Vulkan) e
+   pergunta; durante, mostra há quantos minutos está rodando. **Me diga:** o tempo estimado e o real.
+5. **Memória e 3D no processador:** com a Erethea e o navegador abertos, peça um item pelo caminho grátis.
+   **Esperado:** se faltar memória livre, a Fornalha **não começa** e diz quantos GB há e o que fechar; com a
+   memória livre, se o 1º passo do 3D não fechar em 30 min, ela para sozinha e explica (em vez de 1 h 40). O
+   `C:\Fornalha\dados\comfyui-3d\comfyui.log` mostra o andamento (as barras 0/12, 1/12…).
+6. **Fazer por código:** pelo Claude Code, peça *"faça por código no Blender uma cadeira de madeira de 1 m e
+   ponha em Items"*. **Esperado:** a IA usa `run_blender_code`, aparece `Items/cadeira.glb` com prévia e o
+   `.codigo.py` ao lado, e a cadeira entra na galeria com recibo.
+7. **Janela acompanhando:** com a janela aberta em Projeto, crie um projeto pelo Claude Code. **Esperado:** em
+   até 10 s a janela mostra o projeto novo, sem clicar em nada.
+8. **Humano realista sem memória:** se o Blender cair por memória, **Esperado:** o aviso diz "o humano realista
+   NÃO saiu (…)" — não entrega a Forja simples calado.
+
+## 9i. Venda: versão de teste, chave e licenças (novo em 28/11, Fase 5)
+- [ ] Ajustes mostra no alto "Versão de teste: faltam 14 dias de 14" (instalação nova) e os botões Comprar,
+      Ativar, Procurar atualização e Apoiar. Comprar, Procurar atualização e Apoiar **só abrem o navegador** no site.
+- [ ] Ativar com uma chave errada (ex.: "FORNALHA-abc") diz "Esta chave não é válida" na hora.
+- [ ] Com a compra de verdade para testar (docs/VENDA_PASSO_A_PASSO.md, "O que falta", item 4): colar a chave → "Ativada ✓" com o e-mail;
+      fechar e abrir a Fornalha → continua ativada.
+- [ ] Ajustes → Licenças de terceiros → Ver abre a lista; o arquivo LICENCAS-DE-TERCEIROS.html está na pasta do
+      programa (%LOCALAPPDATA%\Fornalha).
+- [ ] (Opcional, para ver o fim do teste sem esperar 14 dias) feche a Fornalha, abra
+      %APPDATA%\fornalha\acesso.json no Bloco de Notas e troque o número de "primeiro_uso" por um menor em 1300000
+      (≈ 15 dias); faça o mesmo no arquivo %LOCALAPPDATA%\fornalha\.fornalha-inicio. Abra: gerar um conceito mostra
+      "A versão de teste acabou" com Comprar e Ativar; abrir projetos e a galeria continua livre.
+
+## 9j. Correção de contato, captura por vídeo e estúdio de movimento (novo em 30/11, versão 0.1.3)
+- [ ] Num personagem com animação (o andar do banco, por exemplo), estação Movimento → Estúdio 3D → abra a
+      animação: aparecem as faixas de contato (pé esquerdo, pé direito, mão esquerda, mão direita). Arraste numa
+      faixa para marcar um trecho e clique num trecho para apagar.
+- [ ] Escolha chão "Plano" (ou "Em níveis", com de/até o quadro e a altura) → **Aplicar correção**: o pé para de
+      escorregar e a régua mostra o resultado. Aplicar de novo com outros trechos parte da captura original.
+- [ ] Licenças → aceitar "GEM-X e SOMA-X (NVIDIA)" → Modelos de placa → instalar a captura por vídeo (no seu PC,
+      sem CUDA, roda no processador: leva minutos por segundo de vídeo; no CI, 10 s de vídeo levaram ~35 min).
+- [ ] Grave 3 a 5 s de você andando, celular parado no tripé ou apoiado, corpo inteiro no quadro (e, se puder,
+      uma foto do lugar vazio). Estúdio → **Capturar de um vídeo…** → escolha o vídeo → o vídeo aparece ao lado
+      do boneco, no mesmo quadro, e a animação nova entra no personagem. Me diga o tempo e se ficou parecido.
+- [ ] Num projeto comercial, `import_motion` com fonte "video" e modelo "gvhmr" tem de ser bloqueado; num
+      projeto de estudo, liberado com aviso.
+
+## 9k. Consertos da 0.1.5 (novo em 02/12): atualize por cima da 0.1.4, sem apagar nada
+- [ ] Instale a 0.1.5 por cima da 0.1.4 (não precisa apagar a pasta `C:\Fornalha\dados\comfyui-3d\venv`; se já
+      apagou, tudo bem). Máquina → **3D pela IA (no processador)** → Tentar de novo. No registro deve aparecer
+      "ambiente Python quebrado (sem o pyvenv.cfg): criando de novo" (ou nada, se você já tinha apagado) e depois
+      "ComfyUI v0.46.0". Clique várias vezes em Tentar de novo: só uma instalação roda. Me diga se chegou em
+      **Instalado ✓** e quanto tempo levou.
+- [ ] Máquina → Pacotes → **100 estilos de andar e correr** → Baixar (1,5 GB). Se a internet cair no meio, clique de
+      novo: ele continua de onde parou. No fim, a linha fica em Instalado ✓ (sem "File is not a zip file").
+- [ ] Com a janela **não maximizada** (e bem estreita), Máquina → Programas: a descrição do Blender, da Erethea e da
+      Godot fica em linha normal e os botões descem para baixo dela. A barra de cima sempre mostra o botão Fechar.
 
 ## 10. Leve em repouso
 Feche a janela, espere 1 minuto e veja no Gerenciador de Tarefas a memória do `fornalha.exe`.

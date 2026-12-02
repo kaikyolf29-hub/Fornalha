@@ -300,9 +300,9 @@ func _osso_no_tempo(a: Animation, prefixo: String, osso: int, t: float) -> Trans
 		var tp := a.find_track(caminho, Animation.TYPE_POSITION_3D)
 		if tp >= 0:
 			pos = a.position_track_interpolate(tp, t)
-		var tr := a.find_track(caminho, Animation.TYPE_ROTATION_3D)
-		if tr >= 0:
-			rot = a.rotation_track_interpolate(tr, t)
+		var trilha := a.find_track(caminho, Animation.TYPE_ROTATION_3D)
+		if trilha >= 0:
+			rot = a.rotation_track_interpolate(trilha, t)
 		var te := a.find_track(caminho, Animation.TYPE_SCALE_3D)
 		if te >= 0:
 			esc = a.scale_track_interpolate(te, t)
@@ -458,7 +458,7 @@ func _criar_arvore() -> void:
 	for k in _pontos.size():
 		var p: Dictionary = _pontos[k]
 		if p["nome"] == "parado":
-			bs.add_blend_point(_animacao("parado", true), 0.0)
+			_ponto_no_blend(bs, _animacao("parado", true), 0.0, "parado")
 			continue
 		# ciclo na linha do tempo normalizada (1 = um ciclo), começando com o pé esquerdo na frente
 		var ponto := AnimationNodeBlendTree.new()
@@ -473,7 +473,7 @@ func _criar_arvore() -> void:
 		ponto.add_node("ritmo", AnimationNodeTimeScale.new())
 		ponto.connect_node("ritmo", 0, "anim")
 		ponto.connect_node("output", 0, "ritmo")
-		bs.add_blend_point(ponto, p["v"])
+		_ponto_no_blend(bs, ponto, p["v"], p["nome"])
 	raiz.add_node("loco", bs)
 	# chão, no ar e morto
 	var estados := ["chao", "ar", "morto"]
@@ -981,6 +981,38 @@ func _criar_molas() -> void:
 	if esqueleto.find_bone("saia") >= 0:
 		# a barra da sobreveste: um osso do quadril até a barra, de pé, empurrado pelas coxas e canelas
 		cadeias.append(["saia", "saia", 0.5, 1.5, 0.5, 1.0, 0.06])
+	# cadeias que a IA montou na bancada de esqueleto: ossos "mola_<grupo>_<n>" (cauda, cabelo, asa,
+	# orelha, rabo de cavalo...), do 1 (raiz) até o último (ponta)
+	var grupos := {}
+	for i in esqueleto.get_bone_count():
+		var nome := esqueleto.get_bone_name(i)
+		if not nome.begins_with("mola_"):
+			continue
+		var partes := nome.rsplit("_", true, 1)
+		if partes.size() != 2 or not partes[1].is_valid_int():
+			continue
+		var g: String = partes[0]
+		var n := int(partes[1])
+		if not grupos.has(g):
+			grupos[g] = [n, n]
+		grupos[g] = [mini(grupos[g][0], n), maxi(grupos[g][1], n)]
+	for g in grupos:
+		var rigidez := 0.8
+		var gravidade := 0.6
+		var raio := 0.03
+		if "cabelo" in g or "rabo_de_cavalo" in g or "trança" in g:
+			rigidez = 0.5
+			gravidade = 0.8
+			raio = 0.02
+		elif "cauda" in g or "rabo" in g:
+			rigidez = 1.2
+			gravidade = 0.3
+			raio = 0.05
+		elif "asa" in g:
+			rigidez = 2.0
+			gravidade = 0.2
+			raio = 0.05
+		cadeias.append(["%s_%d" % [g, grupos[g][0]], "%s_%d" % [g, grupos[g][1]], 0.08, rigidez, 0.4, gravidade, raio])
 	if cadeias.is_empty():
 		return
 	molas = SpringBoneSimulator3D.new()
@@ -1047,3 +1079,13 @@ func _atualizar_olhar(dt: float) -> void:
 	for k in _olhar.size():
 		_olhar[k].active = _peso_olhar > 0.001
 		_olhar[k].influence = _olhar_base[k] * _peso_olhar
+
+
+## Ponto no BlendSpace1D com nome: a Godot 4.8 (e a Erethea) pede o nome do ponto e avisa sem ele; a 4.6
+## não tem esse argumento (por isso a chamada é por callv, que não quebra a análise do script).
+func _ponto_no_blend(bs: AnimationNodeBlendSpace1D, no: AnimationRootNode, pos: float, nome: String) -> void:
+	var v := Engine.get_version_info()
+	if int(v["major"]) > 4 or int(v["minor"]) >= 8:
+		bs.callv("add_blend_point", [no, pos, -1, StringName(nome)])
+	else:
+		bs.add_blend_point(no, pos)

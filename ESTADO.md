@@ -1358,5 +1358,16 @@ lançar versão nova (site e loja, como a 0.1.4) e criar regras para atualizaç�
   (instalador da 0.1.4 → quebra igual ao PC do criador → instala com a nova com dois pedidos juntos → ComfyUI
   0.46.0 abre com os nós do TRELLIS.2, no Windows e no Linux) e "Links de download" (cada link entrega o arquivo
   certo; 100STYLE inteiro pela soma), também todo dia (`links.yml`).
-- Aqui: fmt, clippy -D warnings, cargo test --workspace, MCP, testes/instalacao e testes/janela verdes. Publicação
-  como na 0.1.4. O resultado fica anotado abaixo. Falta provar no PC do criador: TESTE_DO_CRIADOR 9k.
+- Aqui: fmt, clippy -D warnings, cargo test --workspace, MCP, testes/instalacao e testes/janela verdes.
+- **CI do 83459dc (run 46960935097) todo verde no Windows e no Linux**: testes, janela, gerações de verdade, links
+  (100STYLE inteiro conferido pelo MD5) e a atualização por cima da 0.1.4 (registro: "ambiente Python quebrado (sem o
+  pyvenv.cfg): criando de novo"; segundo pedido: "Já tem uma instalação em andamento"; ComfyUI 0.46.0 com 1072 nós e o
+  TRELLIS.2). Instaladores verde. **ComfyUI 3D (imagem para malha) verde no bd69946**: o TRELLIS.2 gerou a malha no
+  processador com o ComfyUI v0.46.0 e o PyTorch 2.15.0 fixos (2 h 15 min).
+- **Achado fora dos três erros (não consertado nesta versão):** o workflow "Captura por vídeo (GEM-X no processador)"
+  reprovou no bd69946: a instalação do GEM-X passou (com o venv conferido), mas a régua achou o pé escorregando 7,3 cm
+  (limite 5; no aefdaca de 01/12 era 4,0 a 4,6). Nada do código de movimento mudou; o GEM-X é instalado do repositório
+  dele **sem versão fixa** (regra 4 do QUALIDADE.md), então o mais provável é mudança de fora. Próximo passo: fixar o
+  commit do GEM-X e o PyTorch dele e medir de novo.
+- Publicação como na 0.1.4 (principal com o 9a48a40 do login do site juntado antes). Falta provar no PC do criador:
+  TESTE_DO_CRIADOR 9k.

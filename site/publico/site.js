@@ -12,6 +12,11 @@
     entre: "Sign in with your e-mail to see your keys and downloads.",
     nenhuma: "No purchase found for this e-mail. Use the same e-mail you typed at checkout.",
     compra: "Purchase", baixar: "Download",
+    comoAtivar: "In Fornalha: <strong>Settings → Activate</strong> → paste the key.",
+    entrouComo: "Signed in as", sair: "Sign out", suaChave: "Your key", chaves: "Your keys", comprada: "bought on",
+    vencido: "This link was already used or has expired (each link works only once). Type your e-mail and ask for a new link.",
+    sessaoAcabou: "Your session ended. Type your e-mail and ask for a new link.",
+    mandando: "Sending…",
   } : {
     semVersao: "Ainda não há versão publicada: o download abre em breve.",
     versao: (v, d) => `Versão ${v}${d ? ` · <span class="nw">${d}</span>` : ""}`,
@@ -23,6 +28,11 @@
     entre: "Entre com o seu e-mail para ver as suas chaves e os downloads.",
     nenhuma: "Nenhuma compra com este e-mail. Use o mesmo e-mail que você digitou no pagamento.",
     compra: "Compra", baixar: "Baixar",
+    comoAtivar: "Na Fornalha: <strong>Ajustes → Ativar</strong> → cole a chave.",
+    entrouComo: "Você entrou como", sair: "Sair", suaChave: "Sua chave", chaves: "Suas chaves", comprada: "comprada em",
+    vencido: "Este link já foi usado ou venceu (cada link vale uma vez só). Digite o seu e-mail e peça um link novo.",
+    sessaoAcabou: "A sua sessão acabou. Digite o seu e-mail e peça um link novo.",
+    mandando: "Mandando…",
   };
   const NOMES = { windows: "Windows (.exe)", deb: "Linux (.deb)", rpm: "Linux (.rpm)", appimage: "Linux (AppImage)" };
   // servidor da loja: função "loja" no Supabase (projeto fornalha-loja)
@@ -75,37 +85,93 @@
   }
 
   // ---- minha conta (login por link no e-mail, do Supabase) ----
+  // O link do e-mail volta com o login no fim do endereço (#access_token=... ou #error=...). Se ele cair em outra
+  // página do site (o Supabase manda para a página inicial quando não reconhece o destino), leva para "Minha conta".
+  const CONTA = en ? "/en/conta.html" : "/conta.html";
   const conta = $("#conta");
+  if (!conta && /(^|[#&])(access_token|error_code)=/.test(location.hash)) { location.replace(CONTA + location.hash); return; }
   if (conta) {
-    const hash = new URLSearchParams(location.hash.slice(1));
-    const token = hash.get("access_token");
-    if (token) history.replaceState(null, "", location.pathname + location.search);
+    // a sessão fica só nesta aba (sessionStorage): fechou a aba, saiu. Sem cookie.
+    const GUARDA = "fornalha-conta";
+    const guardar = (tk, exp) => { try { sessionStorage.setItem(GUARDA, JSON.stringify({ tk, exp })); } catch (_) {} };
+    const esquecer = () => { try { sessionStorage.removeItem(GUARDA); } catch (_) {} };
+    const guardada = () => {
+      try {
+        const g = JSON.parse(sessionStorage.getItem(GUARDA) || "null");
+        if (g && g.tk && g.exp > Date.now() / 1000 + 30) return g.tk;
+      } catch (_) {}
+      esquecer();
+      return null;
+    };
+    const form = $("#entrar");
+    const msg = $("#entrar-msg");
+    const intro = $("#conta-intro");
+    const fora = (aviso) => {
+      conta.innerHTML = "";
+      if (form) form.hidden = false;
+      if (intro) intro.hidden = false;
+      if (aviso) { msg.textContent = aviso; msg.classList.add("aviso"); }
+    };
+    const dataBonita = (iso) => {
+      const d = new Date(iso || "");
+      return isNaN(d) ? "" : d.toLocaleDateString(en ? "en-US" : "pt-BR", { day: "2-digit", month: en ? "short" : "2-digit", year: "numeric" });
+    };
     const mostrar = async (tk) => {
+      if (form) form.hidden = true;
+      if (intro) intro.hidden = true;
+      msg.textContent = ""; msg.classList.remove("aviso");
       conta.innerHTML = `<p>${T.conferindo}</p>`;
       try {
         const r = await fetch(API + "/minhas-compras", { headers: { authorization: "Bearer " + tk } });
-        const j = await r.json();
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 401) { esquecer(); fora(T.sessaoAcabou); return; }
         if (!r.ok) { conta.innerHTML = `<p>${esc(j.erro || T.erro)}</p>`; return; }
-        if (!j.compras.length) { conta.innerHTML = `<p>${T.nenhuma}</p><p class="nota">${esc(j.email)}</p>`; return; }
-        conta.innerHTML = `<p class="nota">${esc(j.email)}</p>` + j.compras.map((c) => `<section class="cartao"><h3>${T.compra} ${esc((c.data || "").slice(0, 10))}</h3>${chaveHtml(c.chave)}</section>`).join("") +
-          `<h3>${T.baixar}</h3><div class="acoes baixar">${botoesDeBaixar(j.sistemas)}</div>` + (j.versao ? `<p class="nota">${T.versao(esc(j.versao), "")}</p>` : "");
+        const quem = `<div class="quem"><span>${T.entrouComo} <strong>${esc(j.email)}</strong></span><button class="botao pequeno" type="button" data-sair>${T.sair}</button></div>`;
+        if (!j.compras.length) { conta.innerHTML = quem + `<p>${T.nenhuma}</p>`; return; }
+        const cartoes = j.compras.map((c) => {
+          const d = dataBonita(c.data);
+          return `<section class="cartao chave-cartao"><h2>${j.compras.length > 1 ? T.compra : T.suaChave}${d ? ` <small>${T.comprada} ${esc(d)}</small>` : ""}</h2>${chaveHtml(c.chave)}<p class="nota">${T.comoAtivar}</p></section>`;
+        }).join("");
+        conta.innerHTML = quem + cartoes +
+          `<section class="baixar-conta"><h2>${T.baixar}</h2>${j.versao ? `<p class="nota">${T.versao(esc(j.versao), "")}</p>` : ""}<div class="acoes baixar">${botoesDeBaixar(j.sistemas)}</div></section>`;
       } catch (_) { conta.innerHTML = `<p>${T.erro}</p>`; }
     };
-    if (token) mostrar(token);
-    const form = $("#entrar");
+    conta.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-sair]")) return;
+      esquecer(); fora("");
+    });
+
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const token = hash.get("access_token");
+    const erroDoLink = hash.get("error_code") || hash.get("error");
+    if (token || erroDoLink) history.replaceState(null, "", location.pathname + location.search);
+    if (token) {
+      const exp = Number(hash.get("expires_at")) || Math.floor(Date.now() / 1000) + (Number(hash.get("expires_in")) || 3600);
+      guardar(token, exp);
+      mostrar(token);
+    } else if (erroDoLink) {
+      fora(T.vencido);
+    } else {
+      const tk = guardada();
+      if (tk) mostrar(tk);
+    }
+
     if (form) form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = form.email.value.trim();
-      const v = await versao();
       const botao = form.querySelector("button"); botao.disabled = true;
+      msg.classList.remove("aviso"); msg.textContent = T.mandando;
       try {
-        const r = await fetch(`${v.supabase_url}/auth/v1/otp`, {
+        const v = await versao();
+        // o endereço de volta vai na URL (redirect_to): o Supabase ignora quando vai no corpo e manda para a página inicial
+        const volta = location.origin + CONTA;
+        const r = await fetch(`${v.supabase_url}/auth/v1/otp?redirect_to=${encodeURIComponent(volta)}`, {
           method: "POST",
           headers: { apikey: v.supabase_anon_key, "content-type": "application/json" },
-          body: JSON.stringify({ email, create_user: true, options: { email_redirect_to: location.origin + location.pathname } }),
+          body: JSON.stringify({ email, create_user: true }),
         });
-        $("#entrar-msg").textContent = r.ok ? T.enviado : T.erro;
-      } catch (_) { $("#entrar-msg").textContent = T.erro; }
+        msg.textContent = r.ok ? T.enviado : T.erro;
+      } catch (_) { msg.textContent = T.erro; }
       botao.disabled = false;
     });
   }

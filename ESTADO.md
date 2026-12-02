@@ -1323,3 +1323,8 @@ instalador novo já"): o botão "Baixar a Erethea" passa para a beta.3 (`ERETHEA
 `a98a64f8…b427` do digest da release, conferida também pelo passo do CI que compara com a release) e a Fornalha sobe
 para 0.1.4. Aqui: fmt, clippy -D warnings, cargo test --workspace e o teste do MCP verdes. Publicação como na 0.1.3:
 CI verde, avanço do ramo principal (site) e Instaladores com "publicar_na_loja". O resultado fica anotado abaixo.
+**Publicada (02/12, 00:13 UTC):** CI completo do e4f908d verde no Windows e no Linux; no Windows as gerações de verdade
+baixaram a Erethea 4.8.0-beta.3 pelo botão (soma fixada igual à publicada) e rodaram o jogo nela. O e4f908d foi
+juntado no `claude/eloquent-brahmagupta-75ilfh` (site: Workers Builds verde) e o Instaladores com "publicar_na_loja"
+(rodada 46775739255) testou os instaladores e a loja respondeu que entrega "0.1.4 acesso antecipado" (commit e4f908d).
+O site não abre daqui (rede da sessão): conferir na loja que aparece a 0.1.4.

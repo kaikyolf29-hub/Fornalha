@@ -19,7 +19,7 @@
 <ul>
 <li><strong>Pagamento:</strong> feito pela Stripe. Recebemos da Stripe o seu e-mail, o valor, a moeda e o código da compra. Não recebemos os dados do cartão.</li>
 <li><strong>Compra e chave:</strong> guardamos o e-mail, o código da compra, a chave e a data no Supabase, para você poder baixar de novo e recuperar a chave.</li>
-<li><strong>Login:</strong> “Minha conta” usa o login por link no e-mail do Supabase.</li>
+<li><strong>Login:</strong> “Minha conta” usa o login por link no e-mail do Supabase. Depois de entrar, o login fica guardado só na aba aberta do navegador (sessionStorage, sem cookie) e some quando você fecha a aba ou clica em Sair.</li>
 <li><strong>Hospedagem:</strong> o site e os downloads ficam na Cloudflare, que registra dados técnicos de acesso (como o endereço IP) para segurança.</li>
 <li>Não usamos rastreadores, propaganda nem cookies de terceiros.</li>
 </ul>

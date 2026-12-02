@@ -168,7 +168,9 @@ jobs:
       - name: O ComfyUI abre na versão fixa com os nós do TRELLIS.2
         shell: bash
         run: |
-          ./target/debug/fornalha-cli comfyui abrir | tee abrir.json
+          # para um arquivo, não para um cano: no Windows o ComfyUI aberto herda o cano e o "tee" nunca terminaria
+          ./target/debug/fornalha-cli comfyui abrir > abrir.json
+          cat abrir.json
           grep -q '"versao": "0.46.0"' abrir.json
           curl -s http://127.0.0.1:8188/object_info | python -c "import json,sys; d=json.load(sys.stdin); assert 'Trellis2Conditioning' in d, 'sem os nós do TRELLIS.2'; print(len(d), 'nós, TRELLIS.2 presente')"
 

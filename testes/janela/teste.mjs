@@ -94,9 +94,13 @@ try {
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
       if (rota.request().method() === "OPTIONS") return rota.fulfill({ status: 204, headers: cors });
       const cab = { ...rota.request().headers() };
-      delete cab.origin; // a página aberta do disco manda "null"; o pedido vai como o da janela do app
-      const r = await rota.fetch({ headers: cab });
-      return rota.fulfill({ response: r, headers: { ...r.headers(), ...cors } });
+      delete cab.origin; // o pedido vai como o da janela do app
+      try {
+        const r = await rota.fetch({ headers: cab });
+        await rota.fulfill({ response: r, headers: { ...r.headers(), ...cors } });
+      } catch {
+        // a página fechou com um pedido no meio (a Máquina consulta a cada 2,5 s): não é erro da janela
+      }
     });
     const errosDaPagina = [];
     pagina.on("pageerror", (e) => errosDaPagina.push(String(e)));
@@ -125,6 +129,7 @@ try {
       falhas += errosDaPagina.length;
       console.error(`✗ erros de JavaScript em ${largura} px:\n  - ${errosDaPagina.join("\n  - ")}`);
     }
+    await pagina.unrouteAll({ behavior: "ignoreErrors" });
     await pagina.close();
   }
   await navegador.close();

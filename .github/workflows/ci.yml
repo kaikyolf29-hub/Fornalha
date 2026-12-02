@@ -104,7 +104,7 @@ jobs:
     timeout-minutes: 60
     env:
       # commit da versão publicada na loja (troque ao publicar uma versão nova)
-      VERSAO_ANTERIOR: e4f908d
+      VERSAO_ANTERIOR: 8a4a3d4  # 0.1.5
     strategy:
       fail-fast: false
       matrix:

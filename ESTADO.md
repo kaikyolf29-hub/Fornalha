@@ -1371,3 +1371,8 @@ lançar versão nova (site e loja, como a 0.1.4) e criar regras para atualizaç�
   commit do GEM-X e o PyTorch dele e medir de novo.
 - Publicação como na 0.1.4 (principal com o 9a48a40 do login do site juntado antes). Falta provar no PC do criador:
   TESTE_DO_CRIADOR 9k.
+- **Publicada (02/12, ~22:00 UTC):** o 8a4a3d4 (= 83459dc testado + o 9a48a40 do site + ESTADO) foi para o
+  `claude/eloquent-brahmagupta-75ilfh` (avanço direto; Workers Builds verde) e o Instaladores com "publicar_na_loja"
+  (rodada 46976751700) testou os instaladores do Windows e do Linux instalados; a loja respondeu que entrega
+  "0.1.5 acesso antecipado" (commit 8a4a3d4). O site não abre daqui: conferir na loja que aparece a 0.1.5.
+  `VERSAO_ANTERIOR` do job de atualização passou para 8a4a3d4 (a próxima versão é testada por cima desta).

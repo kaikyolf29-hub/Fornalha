@@ -131,8 +131,11 @@ jobs:
           casa="$RUNNER_TEMP/casa"
           if [ "$RUNNER_OS" = Windows ]; then casa="$(cygpath -w "$casa")"; fi
           echo "FORNALHA_HOME=$casa" >> "$GITHUB_ENV"
-          git show "$VERSAO_ANTERIOR:crates/fornalha-core/workers/instalar_comfyui.py" > "$RUNNER_TEMP/instalar_anterior.py"
-          python "$RUNNER_TEMP/instalar_anterior.py" "$casa/dados/comfyui" cpu --modelos nenhum --porta 8188 \
+          mkdir -p "$RUNNER_TEMP/anterior"
+          git show "$VERSAO_ANTERIOR:crates/fornalha-core/workers/instalar_comfyui.py" > "$RUNNER_TEMP/anterior/instalar_comfyui.py"
+          # da 0.1.5 em diante o instalador usa o módulo ao lado
+          git show "$VERSAO_ANTERIOR:crates/fornalha-core/workers/instalacao_segura.py" > "$RUNNER_TEMP/anterior/instalacao_segura.py" 2>/dev/null || true
+          python "$RUNNER_TEMP/anterior/instalar_comfyui.py" "$casa/dados/comfyui" cpu --modelos nenhum --porta 8188 \
             || echo "::warning::o instalador da versão anterior falhou (o teste segue: a nova tem de consertar)"
 
       - name: Quebrar como no PC do criador (venv sem pyvenv.cfg, sobra de git, sem instalacao.json)

@@ -2,7 +2,7 @@
 # ou pela linha de comando). Nada é enviado; só baixado. Fica só o que a Fornalha
 # usa (dados e imagens); arquivos de código ou de outros programas são descartados.
 #   python pacotes.py <makehuman|animacoes|materiais|accad|100style> <pasta>
-import io
+import hashlib
 import json
 import os
 import shutil
@@ -11,6 +11,8 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
+
+import instalacao_segura as seguro
 
 AGENTE = "Fornalha/0.1 (pacotes de conteudo)"
 
@@ -29,6 +31,7 @@ ACCAD = {  # Open Motion Project, ACCAD/The Ohio State University, CC BY 3.0
     "female1": "https://accad.osu.edu/sites/accad.osu.edu/files/Female1_bvh.zip",
 }
 ESTILOS_100 = "https://zenodo.org/records/8127870/files/100STYLE.zip?download=1"  # The 100STYLE Dataset, CC BY 4.0
+ESTILOS_100_MD5 = "3cf627852fd8192024c04a8d0ef49583"  # soma publicada na página do Zenodo (conferida em 02/12/2026)
 MATERIAIS = ["Metal038", "Metal056C", "Metal048C", "Chainmail004", "Leather037", "Leather026", "Fabric031", "Fabric019",
              "Planks037A", "PavingStones153", "Bricks113A", "RoofingTiles014B", "Ground106", "Rock051",
              "Grass004", "Ground037", "Bark014", "Plaster007", "WoodFloor064"]
@@ -46,52 +49,53 @@ def log(pasta, texto):
 PASTA_DO_ANDAMENTO = [None]
 
 
-def _copiar_com_andamento(r, destino, url):
-    """Copia a resposta para `destino` gravando andamento.json (baixado, total, nome) a cada segundo:
-    a janela mostra a porcentagem, os MB e a velocidade (pedido do criador, 28/11)."""
-    total = r.headers.get("Content-Length")
-    total = int(total) if total and total.isdigit() else None
-    nome = os.path.basename(urllib.parse.urlparse(url).path) or url
-    feito, ultimo = 0, 0.0
-    arq = os.path.join(PASTA_DO_ANDAMENTO[0], "andamento.json") if PASTA_DO_ANDAMENTO[0] else None
-    while True:
-        bloco = r.read(1 << 20)
-        if not bloco:
-            break
-        destino.write(bloco)
-        feito += len(bloco)
-        if arq and time.time() - ultimo >= 1.0:
-            ultimo = time.time()
-            with open(arq, "w", encoding="utf-8") as f:
-                json.dump({"arquivo": nome, "baixado": feito, "total": total, "agora": ultimo}, f)
-    if arq:
-        with open(arq, "w", encoding="utf-8") as f:
-            json.dump({"arquivo": nome, "baixado": feito, "total": total or feito, "agora": time.time()}, f)
+def _andamento(nome, feito, total):
+    """andamento.json (baixado, total, nome) a cada segundo: a janela mostra a porcentagem, os MB e a
+    velocidade (pedido do criador, 28/11)."""
+    if not PASTA_DO_ANDAMENTO[0]:
+        return
+    try:
+        with open(os.path.join(PASTA_DO_ANDAMENTO[0], "andamento.json"), "w", encoding="utf-8") as f:
+            json.dump({"arquivo": nome, "baixado": feito, "total": total, "agora": time.time()}, f)
+    except OSError:
+        pass
 
 
-def baixar(url):
-    req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        buf = io.BytesIO()
-        _copiar_com_andamento(r, buf, url)
-        return buf.getvalue()
+def baixar(url, md5=None):
+    """Baixa um zip para um arquivo temporário conferido (tamanho, zip inteiro, soma quando houver) e
+    devolve o caminho. Download cortado continua de onde parou; arquivo ruim é apagado e baixado de novo."""
+    pasta = PASTA_DO_ANDAMENTO[0] or os.getcwd()
+    tmp = os.path.join(pasta, ".baixando", hashlib.sha1(url.encode()).hexdigest()[:16] + ".zip")
+    if seguro.ja_baixado(tmp, md5=md5, e_zip=True):
+        return tmp
+    return seguro.baixar_arquivo(url, tmp, agente=AGENTE, andamento=_andamento, etapa=lambda t: log(pasta, t),
+                                 md5=md5, e_zip=True)
 
 
-def extrair(dados, destino, filtro):
+def _apagar_baixado(caminho):
+    for c in (caminho, caminho + ".conferido"):
+        try:
+            os.remove(c)
+        except OSError:
+            pass
+
+
+def extrair(caminho, destino, filtro):
     """Extrai do zip só o que passa no filtro(caminho) → caminho relativo de destino (ou None)."""
     n = 0
-    with zipfile.ZipFile(io.BytesIO(dados)) as z:
+    with zipfile.ZipFile(caminho) as z:
         for info in z.infolist():
             if info.is_dir():
                 continue
             alvo = filtro(info.filename)
             if not alvo or ".." in alvo.replace("\\", "/").split("/"):
                 continue
-            caminho = os.path.join(destino, alvo)
-            os.makedirs(os.path.dirname(caminho), exist_ok=True)
-            with z.open(info) as src, open(caminho, "wb") as dst:
+            caminho_alvo = os.path.join(destino, alvo)
+            os.makedirs(os.path.dirname(caminho_alvo), exist_ok=True)
+            with z.open(info) as src, open(caminho_alvo, "wb") as dst:
                 shutil.copyfileobj(src, dst)
             n += 1
+    _apagar_baixado(caminho)
     return n
 
 
@@ -174,24 +178,19 @@ def accad(pasta):
 
 def estilos_100(pasta):
     log(pasta, "Baixando o 100STYLE (100 estilos de andar e correr, CC BY 4.0, ~1,5 GB)")
-    tmp = os.path.join(pasta, "100STYLE.zip.parcial")
-    req = urllib.request.Request(ESTILOS_100, headers={"User-Agent": AGENTE})
-    with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
-        _copiar_com_andamento(r, f, ESTILOS_100)
-    n = 0
-    with zipfile.ZipFile(tmp) as z:
-        for info in z.infolist():
-            nome = info.filename
-            if info.is_dir() or not nome.lower().endswith(".bvh") or ".." in nome.split("/"):
-                continue
-            partes = nome.split("/")
-            alvo = os.path.join(pasta, *partes[-2:])
-            os.makedirs(os.path.dirname(alvo), exist_ok=True)
-            with z.open(info) as src, open(alvo, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-            n += 1
-    os.remove(tmp)
+    # o download antigo (sem conferir) deixava um zip cortado com este nome: some
+    _apagar_baixado(os.path.join(pasta, "100STYLE.zip.parcial"))
+    zip_ = baixar(ESTILOS_100, md5=ESTILOS_100_MD5)
+
+    def so_bvh(nome):
+        if not nome.lower().endswith(".bvh"):
+            return None
+        return os.path.join(*nome.split("/")[-2:])
+
+    n = extrair(zip_, pasta, so_bvh)
     log(pasta, f"{n} capturas em BVH")
+    if n == 0:
+        raise RuntimeError("o zip do 100STYLE veio sem capturas BVH")
     return {"pasta": pasta, "capturas": n, "licenca": "CC BY 4.0 (Ian Mason et al.)", "credito": "The 100STYLE Dataset - Ian Mason (CC BY 4.0)",
             "fontes": [ESTILOS_100]}
 
@@ -207,11 +206,15 @@ def main():
     os.makedirs(pasta, exist_ok=True)
     PASTA_DO_ANDAMENTO[0] = pasta
     try:
-        info = PACOTES[pacote](pasta)
-        info.update({"pacote": pacote, "instalado_em": time.strftime("%Y-%m-%dT%H:%M:%S")})
-        with open(os.path.join(pasta, "pacote.json"), "w", encoding="utf-8") as f:
-            json.dump(info, f, ensure_ascii=False, indent=2)
-        log(pasta, "Pronto.")
+        with seguro.Trava(pasta, "pacote.trava"):
+            info = PACOTES[pacote](pasta)
+            info.update({"pacote": pacote, "instalado_em": time.strftime("%Y-%m-%dT%H:%M:%S")})
+            with open(os.path.join(pasta, "pacote.json"), "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False, indent=2)
+            log(pasta, "Pronto.")
+    except seguro.JaInstalando as e:
+        print(e, flush=True)
+        sys.exit(3)
     except Exception as e:
         log(pasta, f"ERRO: {e}")
         sys.exit(1)

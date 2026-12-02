@@ -116,7 +116,7 @@ pub fn estado(paths: &Paths) -> Value {
         .into_iter()
         .map(|p| {
             let dir = pasta(paths, p);
-            let baixando = dir.join("baixando").is_file();
+            let baixando = crate::vez::em_curso(&dir.join("baixando"));
             let instalado = info(paths, p).is_some();
             let log = final_do_log(&dir.join("pacote.log"));
             // parou com erro: a última linha do registro diz o motivo (a janela mostra e oferece "Tentar de novo")
@@ -151,6 +151,10 @@ async fn comando(paths: &Paths, p: Pacote) -> Resultado<(tokio::process::Command
 
 /// Baixa em segundo plano (pela janela). O andamento fica em `pacote.log`.
 pub async fn baixar(paths: &Paths, p: Pacote) -> Resultado<Value> {
+    // um download por pacote: o segundo clique não abre outro por cima
+    let Some(vez) = crate::vez::Vez::pegar(&paths.data_dir.join("pacotes").join(p.id()).join("baixando")) else {
+        return Ok(json!({"pacote": p.id(), "iniciado": false, "ja_baixando": true}));
+    };
     let (mut cmd, destino) = comando(paths, p).await?;
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
@@ -158,18 +162,18 @@ pub async fn baixar(paths: &Paths, p: Pacote) -> Resultado<Value> {
         cmd.creation_flags(0x0800_0000);
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("pacote_falhou", format!("Não consegui começar o download: {e}")))?;
-    std::fs::write(destino.join("baixando"), crate::util::agora_iso()).ok();
     let _ = std::fs::remove_file(destino.join("andamento.json"));
-    let marca = destino.join("baixando");
     tokio::spawn(async move {
         let _ = filho.wait().await;
-        let _ = std::fs::remove_file(marca);
+        drop(vez);
     });
     Ok(json!({"pacote": p.id(), "iniciado": true}))
 }
 
 /// Baixa aqui mesmo, mostrando o andamento (linha de comando).
 pub async fn baixar_e_esperar(paths: &Paths, p: Pacote) -> Resultado<Value> {
+    let _vez = crate::vez::Vez::pegar(&paths.data_dir.join("pacotes").join(p.id()).join("baixando"))
+        .ok_or_else(|| Erro::novo("ja_baixando", format!("{} já está sendo baixado.", p.nome())))?;
     let (mut cmd, _) = comando(paths, p).await?;
     let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
     if !ok {

@@ -1328,3 +1328,35 @@ baixaram a Erethea 4.8.0-beta.3 pelo botão (soma fixada igual à publicada) e r
 juntado no `claude/eloquent-brahmagupta-75ilfh` (site: Workers Builds verde) e o Instaladores com "publicar_na_loja"
 (rodada 46775739255) testou os instaladores e a loja respondeu que entrega "0.1.4 acesso antecipado" (commit e4f908d).
 O site não abre daqui (rede da sessão): conferir na loja que aparece a 0.1.4.
+
+### Versão 0.1.5 (02/12): consertos da 0.1.4 e controle de qualidade contra regressão
+Pedido do criador (02/12, ia gravar um vídeo criando um jogo e foi travado por erros que não existiam antes): corrigir,
+lançar versão nova (site e loja, como a 0.1.4) e criar regras para atualização nunca quebrar o que funcionava.
+- **3D pela IA (no processador):** "No pyvenv.cfg file" (código 106) em toda tentativa — o instalador reaproveitava o
+  venv só porque o `python.exe` existia. Agora `instalacao_segura.preparar_venv` confere `pyvenv.cfg`, se o Python
+  abre, a versão e o pip, e cria de novo (apaga, ou tira do caminho como `venv.quebrado-…` se algo estiver preso). O
+  ComfyUI e o ComfyUI-GGUF ficam em **versão fixa** (`v0.46.0` e `6ea2651`, os do CI de 28/11 que gerou com o
+  TRELLIS.2) em vez de `git pull` (que trouxe a 0.47.0); o PyTorch do processador fica em 2.15.0. Um venv quebrado
+  depois de instalado aparece como erro com "Tentar de novo" (antes ficava "Instalado ✓" e o ComfyUI não abria).
+- **Cliques repetidos:** cada clique abria outro instalador na mesma pasta (git "Cannot fast-forward to multiple
+  branches", código 128). Agora `vez::Vez` (núcleo: lista em memória + marca com batida a cada 20 s; marca sem
+  batida há 2 min é sobra velha e não prende a linha) e `instalacao_segura.Trava` (trava do sistema no script), nas
+  instalações do ComfyUI e dos workers, nos pacotes e nos programas.
+- **100STYLE "File is not a zip file":** o link do Zenodo continua certo (record 8127870, `100STYLE.zip`, CC BY 4.0,
+  md5 `3cf62785…9583` conferido na página em 02/12); o download cortado era aceito e aberto como zip. Agora
+  `baixar_arquivo` confere tamanho, soma (MD5 do Zenodo), zip inteiro, continua de onde parou (Range) e apaga o
+  arquivo ruim. Vale para todos os pacotes e para os modelos do motor de imagem/3D (antes um modelo cortado ficava
+  "já baixado" para sempre; arquivos antigos sem a marca nova são conferidos pelo tamanho do site, e sem internet
+  ficam como estão).
+- **Máquina → Programas espremido** (uma letra por linha na janela não maximizada): `.item` agora quebra a linha e
+  os botões descem. O teste novo achou o mesmo em **Licenças** (1320 px) e a **barra de cima cortando o botão
+  Fechar** abaixo de ~1100 px: consertados (estações encolhem e rolam; os botões da janela nunca saem).
+- **Controle de qualidade:** regras em [docs/QUALIDADE.md](docs/QUALIDADE.md) (e no CLAUDE.md). Testes novos:
+  `testes/instalacao` (12: venv quebrado, trava, download cortado, página no lugar do zip, soma errada, arquivo velho
+  bom e ruim, git fixo por cima do clone antigo, 100STYLE de ponta a ponta), `testes/janela` (Chromium com a API de
+  verdade, as 10 estações em 900/1100/1320 px; reprova o CSS da 0.1.4), CI "Atualizar por cima da versão anterior"
+  (instalador da 0.1.4 → quebra igual ao PC do criador → instala com a nova com dois pedidos juntos → ComfyUI
+  0.46.0 abre com os nós do TRELLIS.2, no Windows e no Linux) e "Links de download" (cada link entrega o arquivo
+  certo; 100STYLE inteiro pela soma), também todo dia (`links.yml`).
+- Aqui: fmt, clippy -D warnings, cargo test --workspace, MCP, testes/instalacao e testes/janela verdes. Publicação
+  como na 0.1.4. O resultado fica anotado abaixo. Falta provar no PC do criador: TESTE_DO_CRIADOR 9k.

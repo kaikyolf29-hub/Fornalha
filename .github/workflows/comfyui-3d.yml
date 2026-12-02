@@ -16,6 +16,7 @@ on:
     paths:
       - "crates/fornalha-core/src/comfyui.rs"
       - "crates/fornalha-core/workers/instalar_comfyui.py"
+      - "crates/fornalha-core/workers/instalacao_segura.py"
       - "crates/fornalha-core/tests/comfyui_3d_real.rs"
       - ".github/workflows/comfyui-3d.yml"
 

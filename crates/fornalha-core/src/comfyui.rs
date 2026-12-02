@@ -580,19 +580,26 @@ fn estado_em(p: &std::path::Path) -> Value {
         .take(6)
         .rev()
         .collect();
-    let instalando = p.join("instalando").is_file();
+    // batida recente na marca (uma instalação cortada no meio não deixa a linha presa em "Instalando…")
+    let instalando = crate::vez::em_curso(&p.join("instalando"));
     // o download em curso (arquivo, baixado, total), para a janela mostrar %, MB e velocidade
     let andamento: Value = if instalando {
         std::fs::read(p.join("andamento.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
     } else {
         Value::Null
     };
+    let inst = instalacao_em(&p);
+    // instalado antes, mas o ambiente Python quebrou depois: a linha pede "Tentar de novo" (que conserta)
+    let quebrado = inst.as_ref().and_then(|i| i["python"].as_str()).is_some_and(|py| venv_quebrado(std::path::Path::new(py)));
+    let instalado = inst.is_some() && !quebrado;
     // terminou sem instalar: a última linha do registro diz o motivo
-    let erro = (!instalando && instalacao_em(&p).is_none())
-        .then(|| log.iter().rev().find(|l| l.contains("ERRO") || l.contains("falhou")).cloned())
-        .flatten();
-    json!({"instalado": instalacao_em(&p).is_some(), "instalando": instalando, "pasta": p, "log": log,
-           "instalacao": instalacao_em(&p), "andamento": andamento, "erro": erro})
+    let erro = if !instalando && quebrado {
+        Some("O ambiente Python desta instalação está quebrado: clique em Tentar de novo para consertar (os modelos ficam).".to_string())
+    } else {
+        (!instalando && !instalado).then(|| log.iter().rev().find(|l| l.contains("ERRO") || l.contains("falhou")).cloned()).flatten()
+    };
+    json!({"instalado": instalado, "instalando": instalando, "pasta": p, "log": log,
+           "instalacao": if instalado { inst } else { None }, "andamento": andamento, "erro": erro})
 }
 
 async fn comando_de_instalacao(
@@ -632,6 +639,7 @@ async fn comando_de_instalacao(
 
 /// Instala aqui mesmo, mostrando o progresso no terminal (linha de comando).
 pub async fn instalar_e_esperar(paths: &crate::paths::Paths, c: &Caminho, porta: u16) -> Resultado<Value> {
+    let _vez = pegar_vez(&pasta(paths))?;
     let (mut cmd, destino) = comando_de_instalacao(paths, c, porta, pasta(paths)).await?;
     let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
     if !ok {
@@ -650,6 +658,7 @@ pub async fn instalar(paths: &crate::paths::Paths, c: &Caminho, porta: u16) -> R
 
 /// O mesmo que `instalar_3d_no_processador`, esperando aqui (linha de comando).
 pub async fn instalar_3d_no_processador_e_esperar(paths: &crate::paths::Paths, principal: &Caminho, porta: u16) -> Resultado<Value> {
+    let _vez = pegar_vez(&pasta_3d(paths))?;
     let (mut cmd, destino) = comando_de_instalacao(paths, &caminho_3d_no_processador(principal), porta_3d(porta), pasta_3d(paths)).await?;
     if !cmd.status().await.map(|s| s.success()).unwrap_or(false) {
         return Err(Erro::novo(
@@ -665,7 +674,17 @@ pub async fn instalar_3d_no_processador(paths: &crate::paths::Paths, principal: 
     instalar_em(paths, &caminho_3d_no_processador(principal), porta_3d(porta), pasta_3d(paths)).await
 }
 
+/// Uma instalação por pasta: o segundo clique não abre outro instalador por cima (antes os dois `git`
+/// brigavam: "Cannot fast-forward to multiple branches", código 128).
+fn pegar_vez(pasta_destino: &std::path::Path) -> Resultado<crate::vez::Vez> {
+    crate::vez::Vez::pegar(&pasta_destino.join("instalando"))
+        .ok_or_else(|| Erro::novo("ja_instalando", "Já tem uma instalação em andamento nesta pasta: espere ela terminar."))
+}
+
 async fn instalar_em(paths: &crate::paths::Paths, c: &Caminho, porta: u16, pasta_destino: std::path::PathBuf) -> Resultado<Value> {
+    let Some(vez) = crate::vez::Vez::pegar(&pasta_destino.join("instalando")) else {
+        return Ok(json!({"iniciado": false, "ja_instalando": true, "log": pasta_destino.join("instalacao.log")}));
+    };
     let (mut cmd, destino) = comando_de_instalacao(paths, c, porta, pasta_destino).await?;
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
@@ -673,11 +692,9 @@ async fn instalar_em(paths: &crate::paths::Paths, c: &Caminho, porta: u16, pasta
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("instalacao_falhou", format!("Não consegui abrir o instalador do ComfyUI: {e}")))?;
-    std::fs::write(destino.join("instalando"), crate::util::agora_iso()).ok();
-    let marca = destino.join("instalando");
     tokio::spawn(async move {
         let _ = filho.wait().await;
-        let _ = std::fs::remove_file(marca);
+        drop(vez);
     });
     Ok(json!({"iniciado": true, "caminho": c, "log": destino.join("instalacao.log")}))
 }
@@ -707,6 +724,12 @@ async fn abrir_em(pasta_comfy: &std::path::Path, porta: u16) -> Resultado<Estado
     }
     let python = inst["python"].as_str().unwrap_or_default();
     let dir = inst["pasta_comfyui"].as_str().unwrap_or_default();
+    if venv_quebrado(std::path::Path::new(python)) {
+        return Err(Erro::novo(
+            "comfyui_quebrado",
+            "O ambiente Python do ComfyUI está quebrado (sem o pyvenv.cfg ou sem o Python). Em Máquina, clique em Instalar de novo: a Fornalha conserta sozinha e guarda os modelos já baixados.",
+        ));
+    }
     let mut args: Vec<String> = inst["argumentos"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
     if let Some(i) = args.iter().position(|a| a == "--port") {
         if let Some(v) = args.get_mut(i + 1) {
@@ -741,6 +764,16 @@ async fn abrir_em(pasta_comfy: &std::path::Path, porta: u16) -> Resultado<Estado
         }
     }
     Err(Erro::novo("comfyui_fora", "O ComfyUI não respondeu em 3 minutos depois de aberto (veja comfyui.log na pasta dele)."))
+}
+
+/// O venv que a Fornalha criou ficou sem o `pyvenv.cfg` ou sem o Python (pasta apagada pela metade
+/// com o python.exe preso, Python do sistema trocado): abrir daria "No pyvenv.cfg file".
+pub fn venv_quebrado(python: &std::path::Path) -> bool {
+    let Some(venv) = python.parent().and_then(|p| p.parent()) else { return false };
+    if venv.file_name().and_then(|n| n.to_str()) != Some("venv") {
+        return false; // Python que não é de um venv da Fornalha: não julga
+    }
+    !python.is_file() || !venv.join("pyvenv.cfg").is_file()
 }
 
 // ------------------------------------------------------------------ 3D pela IA (TRELLIS.2)
@@ -1144,6 +1177,42 @@ mod testes {
         assert_eq!(instalacao_3d(&paths).unwrap()["motor"], "comfyui");
         assert_eq!(estado_instalacao_3d(&paths)["instalado"], true);
         assert_eq!(estado_instalacao(&paths)["instalacao"]["motor"], "sdcpp");
+    }
+
+    /// Atualizar não pode deixar "Instalado ✓" num ComfyUI que não abre: o venv sem pyvenv.cfg (erro do
+    /// PC do criador na 0.1.4) vira "Tentar de novo", que conserta sem apagar os modelos.
+    #[test]
+    fn venv_sem_pyvenv_cfg_aparece_como_quebrado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths::under(tmp.path());
+        let p3 = pasta_3d(&paths);
+        let bin = p3.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
+        std::fs::create_dir_all(&bin).unwrap();
+        let python = bin.join(if cfg!(windows) { "python.exe" } else { "python" });
+        std::fs::write(&python, "").unwrap();
+        std::fs::write(p3.join("venv").join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        let inst = json!({"motor": "comfyui", "python": python, "pasta_comfyui": p3.join("ComfyUI"), "argumentos": ["main.py"]});
+        std::fs::write(p3.join("instalacao.json"), inst.to_string()).unwrap();
+        assert!(!venv_quebrado(&python));
+        assert_eq!(estado_instalacao_3d(&paths)["instalado"], true);
+        std::fs::remove_file(p3.join("venv").join("pyvenv.cfg")).unwrap();
+        assert!(venv_quebrado(&python));
+        let e = estado_instalacao_3d(&paths);
+        assert_eq!(e["instalado"], false);
+        assert!(e["erro"].as_str().unwrap().contains("Tentar de novo"), "{e}");
+        // Python que não é de um venv da Fornalha (CI, sistema): não julga
+        assert!(!venv_quebrado(std::path::Path::new("/usr/bin/python3")));
+    }
+
+    #[tokio::test]
+    async fn abrir_com_venv_quebrado_explica_em_portugues() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("comfyui-3d");
+        let python = p.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" }).join("python");
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(p.join("instalacao.json"), json!({"motor": "comfyui", "python": python}).to_string()).unwrap();
+        let e = abrir_em(&p, 1).await.unwrap_err();
+        assert_eq!(e.codigo, "comfyui_quebrado", "{}", e.mensagem);
     }
 
     #[test]

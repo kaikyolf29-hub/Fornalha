@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+import instalacao_segura as seguro
+
 WINDOWS = platform.system() == "Windows"
 TORCH = ["torch==2.6.0", "torchvision==0.21.0"]
 INDICE_TORCH = "https://download.pytorch.org/whl/cu124"
@@ -103,8 +105,8 @@ class Instalador:
         self.conferir()
         if not os.path.isdir(os.path.join(self.repo, ".git")):
             self.rodar(["git", "clone", "--depth", "1", "--recursive", self.cfg["repo"], self.repo])
-        if not os.path.isfile(self.python):
-            self.rodar([sys.executable, "-m", "venv", self.venv])
+        # venv de uma versão antiga pode estar quebrado (sem pyvenv.cfg, Python trocado): cria de novo
+        self.python = seguro.preparar_venv(self.venv, self.rodar, self.etapa)
         self.pip(["pip", "wheel", "setuptools"])
         if self.cfg.get("torch"):
             placa = shutil.which("nvidia-smi") is not None
@@ -179,7 +181,11 @@ def main():
         sys.exit(2)
     inst = Instalador(sys.argv[1], sys.argv[2])
     try:
-        inst.instalar("--pular-pesos" in sys.argv)
+        with seguro.Trava(inst.pasta):
+            inst.instalar("--pular-pesos" in sys.argv)
+    except seguro.JaInstalando as e:
+        print(e, flush=True)
+        sys.exit(3)
     except Exception as e:
         inst.etapa(f"ERRO: {e}")
         sys.exit(1)

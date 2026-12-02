@@ -21,7 +21,9 @@ use crate::erro::{Erro, Resultado};
 use crate::externas;
 use crate::paths::Paths;
 
-const SCRIPTS: [(&str, &str); 9] = [
+const SCRIPTS: [(&str, &str); 10] = [
+    // primeiro: o último da lista marca que a pasta está completa
+    ("instalacao_segura.py", include_str!("../workers/instalacao_segura.py")),
     ("fw_comum.py", include_str!("../workers/fw_comum.py")),
     ("api_3d.py", include_str!("../workers/api_3d.py")),
     ("trellis2_fornalha.py", include_str!("../workers/trellis2_fornalha.py")),
@@ -515,6 +517,8 @@ async fn comando_de_instalacao(paths: &Paths, w: Worker, pular_pesos: bool) -> R
 
 /// Instala aqui mesmo, mostrando o progresso no terminal, e verifica no fim (linha de comando).
 pub async fn instalar_e_esperar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<Value> {
+    let _vez = crate::vez::Vez::pegar(&pasta(paths, w).join("instalando"))
+        .ok_or_else(|| Erro::novo("ja_instalando", format!("Já tem uma instalação do {} em andamento.", w.nome())))?;
     let (mut cmd, _) = comando_de_instalacao(paths, w, pular_pesos).await?;
     let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
     if !ok {
@@ -529,6 +533,10 @@ pub async fn instalar_e_esperar(paths: &Paths, w: Worker, pular_pesos: bool) -> 
 /// Começa a instalação em segundo plano (download de vários GB). O progresso fica
 /// em `<pasta>/instalacao.log`; quando termina, a Fornalha verifica sozinha.
 pub async fn instalar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<Value> {
+    // uma instalação por modelo: o segundo clique não abre outro instalador por cima
+    let Some(vez) = crate::vez::Vez::pegar(&pasta(paths, w).join("instalando")) else {
+        return Ok(json!({"worker": w.id(), "iniciado": false, "ja_instalando": true}));
+    };
     let (mut cmd, destino) = comando_de_instalacao(paths, w, pular_pesos).await?;
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
@@ -536,11 +544,10 @@ pub async fn instalar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("instalacao_falhou", format!("Não consegui abrir o instalador: {e}")))?;
-    std::fs::write(destino.join("instalando"), crate::util::agora_iso()).ok();
     let paths2 = paths.clone();
     tokio::spawn(async move {
         let ok = filho.wait().await.map(|s| s.success()).unwrap_or(false);
-        let _ = std::fs::remove_file(pasta(&paths2, w).join("instalando"));
+        drop(vez);
         if ok {
             let _ = verificar(&paths2, w).await;
         }
@@ -567,7 +574,7 @@ pub fn estado(paths: &Paths) -> Value {
                 "instalado": inst.is_some(),
                 "verificado": inst.as_ref().is_some_and(|i| i.verificado_em.is_some()),
                 "sem": inst.as_ref().map(|i| i.sem.clone()).unwrap_or_default(),
-                "instalando": p.join("instalando").is_file(),
+                "instalando": crate::vez::em_curso(&p.join("instalando")),
                 "aceite": w.aceite(),
                 "processador_ok": w.processador_ok(),
                 "log": final_do_log(&p.join("instalacao.log"), 6),

@@ -217,7 +217,9 @@ img { -webkit-user-drag: none; }
 .marca { display: flex; align-items: center; gap: 10px; padding: 0 18px 0 18px; width: 272px; flex: none; }
 .marca img { filter: saturate(0.85); }
 .marca span { font-family: var(--serifa); font-weight: 650; font-size: 22px; letter-spacing: 0.015em; line-height: 1; display: flex; align-items: center; }
-.estacoes { display: flex; align-items: stretch; gap: 0; }
+.estacoes { display: flex; align-items: stretch; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.estacoes::-webkit-scrollbar { display: none; }
+.estacoes button { flex: none; }
 .estacoes button, .engrenagem {
   font: inherit; font-weight: 620; font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--ferro);
   background: none; border: 0; padding: 0 14px; position: relative; cursor: default;
@@ -233,6 +235,19 @@ img { -webkit-user-drag: none; }
   background: var(--latao); transform: rotate(45deg);
 }
 .engrenagem { margin-left: auto; width: 46px; display: grid; place-items: center; padding: 0; letter-spacing: 0; }
+/* janela não maximizada: as estações encolhem e os botões da janela (fechar!) nunca saem da tela.
+   Teste: testes/janela (900, 1100 e 1320 px). */
+@media (max-width: 1360px) {
+  .estacoes button { padding: 0 10px; letter-spacing: 0.1em; }
+  .estacoes button.ativa::after { left: 10px; right: 10px; }
+}
+@media (max-width: 1180px) {
+  .oficina { grid-template-columns: 224px 1fr; }
+  .marca { width: 224px; padding: 0 12px; }
+  .marca span { font-size: 19px; }
+  .estacoes button { padding: 0 7px; letter-spacing: 0.06em; font-size: 10.5px; }
+  .estacoes button.ativa::after { left: 7px; right: 7px; }
+}
 .engrenagem svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .engrenagem.ativa { color: var(--latao); }
 
@@ -248,7 +263,7 @@ img { -webkit-user-drag: none; }
 @media (prefers-reduced-motion: reduce) { .calor.forjando { animation: none; } }
 
 /* botões da janela (mesmo comportamento do padrão do criador) */
-.controles-janela { display: flex; align-items: center; }
+.controles-janela { display: flex; align-items: center; flex: none; }
 .controles-janela button { padding: 0; border: 0; background: transparent; color: var(--texto); display: grid; place-items: center; cursor: default; }
 .controles-janela svg { display: block; fill: none; stroke: currentColor; overflow: visible; stroke-linecap: round; stroke-linejoin: round; }
 .controles-janela .i-rest { display: none; }
@@ -359,10 +374,14 @@ h2.espaco { margin-top: 26px; }
 .lista.colunas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 20px; }
 .item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid color-mix(in srgb, var(--rebite) 75%, transparent); }
 .lista > .item:first-child, .painel > .item:first-child { border-top: 0; padding-top: 2px; }
-.item > div:first-child { min-width: 0; }
+/* o texto nunca fica espremido ao lado dos botões: abaixo de ~15rem para ele, os botões descem para a
+   linha de baixo (regressão da 0.1.4 em Máquina → Programas: uma letra por linha na janela pequena).
+   Teste: testes/janela (largura pequena). */
+.item { flex-wrap: wrap; row-gap: 8px; }
+.item > div:first-child { min-width: 0; flex: 1 1 15rem; }
 .item strong { display: block; font-weight: 620; }
 .item small { display: block; color: var(--ferro); font-size: 12.5px; overflow-wrap: anywhere; }
-.item .lado { display: flex; gap: 8px; align-items: center; flex: none; }
+.item .lado { display: flex; gap: 8px; align-items: center; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; max-width: 100%; }
 .item a { color: var(--aco); text-decoration: none; }
 .item a:hover { text-decoration: underline; }
 .grupo-catalogo { font-size: 10.5px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--latao); padding: 18px 0 6px; }

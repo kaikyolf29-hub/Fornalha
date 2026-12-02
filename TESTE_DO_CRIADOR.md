@@ -262,6 +262,17 @@ Num chat com o MCP da Fornalha (Claude Code, Codex, Gemini, Cursor…), mande a 
 - [ ] Num projeto comercial, `import_motion` com fonte "video" e modelo "gvhmr" tem de ser bloqueado; num
       projeto de estudo, liberado com aviso.
 
+## 9k. Consertos da 0.1.5 (novo em 02/12): atualize por cima da 0.1.4, sem apagar nada
+- [ ] Instale a 0.1.5 por cima da 0.1.4 (não precisa apagar a pasta `C:\Fornalha\dados\comfyui-3d\venv`; se já
+      apagou, tudo bem). Máquina → **3D pela IA (no processador)** → Tentar de novo. No registro deve aparecer
+      "ambiente Python quebrado (sem o pyvenv.cfg): criando de novo" (ou nada, se você já tinha apagado) e depois
+      "ComfyUI v0.46.0". Clique várias vezes em Tentar de novo: só uma instalação roda. Me diga se chegou em
+      **Instalado ✓** e quanto tempo levou.
+- [ ] Máquina → Pacotes → **100 estilos de andar e correr** → Baixar (1,5 GB). Se a internet cair no meio, clique de
+      novo: ele continua de onde parou. No fim, a linha fica em Instalado ✓ (sem "File is not a zip file").
+- [ ] Com a janela **não maximizada** (e bem estreita), Máquina → Programas: a descrição do Blender, da Erethea e da
+      Godot fica em linha normal e os botões descem para baixo dela. A barra de cima sempre mostra o botão Fechar.
+
 ## 10. Leve em repouso
 Feche a janela, espere 1 minuto e veja no Gerenciador de Tarefas a memória do `fornalha.exe`.
 Meta de referência (a do Ignis): perto de 60 MB e processador perto de 0%. Me diga o número.

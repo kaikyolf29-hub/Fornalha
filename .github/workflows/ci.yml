@@ -71,6 +71,120 @@ jobs:
         shell: bash
         run: cargo run -q -p fornalha-cli -- detectar
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # regras em docs/QUALIDADE.md: cada erro que chegou ao criador vira teste
+      - name: Instaladores - venv quebrado, uma instalação por vez, download cortado, git em versão fixa
+        shell: bash
+        run: python testes/instalacao/teste_instalacao_segura.py
+
+      - name: Janela em 900, 1100 e 1320 px sem texto espremido (Chromium, API de verdade)
+        shell: bash
+        run: |
+          cd testes/janela
+          npm ci
+          npx playwright install --with-deps chromium
+          node teste.mjs "$GITHUB_WORKSPACE/target/debug/fornalha-cli$( [ "$RUNNER_OS" = Windows ] && echo .exe )" "$GITHUB_WORKSPACE/janela"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: janela-${{ matrix.nome }}
+          path: janela/
+          retention-days: 14
+
+  # Quem atualiza não pode perder o que já funcionava (docs/QUALIDADE.md). Instala com o instalador da
+  # versão que está na loja, quebra do jeito que quebrou no PC do criador em 02/12/2026 e instala por
+  # cima com esta versão, com dois pedidos ao mesmo tempo.
+  atualizacao:
+    name: Atualizar por cima da versão anterior (${{ matrix.nome }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # commit da versão publicada na loja (troque ao publicar uma versão nova)
+      VERSAO_ANTERIOR: e4f908d
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Linux
+            os: ubuntu-24.04
+          - nome: Windows
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: atualizacao
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalação feita pela versão anterior (ComfyUI no processador)
+        shell: bash
+        run: |
+          casa="$RUNNER_TEMP/casa"
+          if [ "$RUNNER_OS" = Windows ]; then casa="$(cygpath -w "$casa")"; fi
+          echo "FORNALHA_HOME=$casa" >> "$GITHUB_ENV"
+          git show "$VERSAO_ANTERIOR:crates/fornalha-core/workers/instalar_comfyui.py" > "$RUNNER_TEMP/instalar_anterior.py"
+          python "$RUNNER_TEMP/instalar_anterior.py" "$casa/dados/comfyui" cpu --modelos nenhum --porta 8188 \
+            || echo "::warning::o instalador da versão anterior falhou (o teste segue: a nova tem de consertar)"
+
+      - name: Quebrar como no PC do criador (venv sem pyvenv.cfg, sobra de git, sem instalacao.json)
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/casa/dados/comfyui"
+          rm -f "$d/venv/pyvenv.cfg" "$d/instalacao.json"
+          mkdir -p "$d/ComfyUI/.git" && touch "$d/ComfyUI/.git/index.lock"
+          ls "$d" "$d/venv" || true
+
+      - name: Instalar com esta versão, dois pedidos ao mesmo tempo
+        shell: bash
+        run: |
+          cargo build -q -p fornalha-cli
+          cli="./target/debug/fornalha-cli"
+          $cli comfyui instalar --backend cpu --modelos nenhum > primeiro.json &
+          primeiro=$!
+          sleep 10
+          set +e
+          $cli comfyui instalar --backend cpu --modelos nenhum > segundo.json 2>&1
+          codigo_segundo=$?
+          wait $primeiro
+          codigo_primeiro=$?
+          set -e
+          echo "--- segundo pedido (código $codigo_segundo):"; cat segundo.json
+          echo "--- primeiro pedido (código $codigo_primeiro):"; tail -c 3000 primeiro.json
+          tail -20 "$RUNNER_TEMP/casa/dados/comfyui/instalacao.log"
+          [ "$codigo_primeiro" = 0 ] || { echo "::error::a instalação por cima da versão anterior falhou"; exit 1; }
+          grep -q "Já tem uma instalação em andamento" segundo.json || { echo "::error::o segundo pedido não foi barrado"; exit 1; }
+          grep -q "ambiente Python quebrado" "$RUNNER_TEMP/casa/dados/comfyui/instalacao.log" || { echo "::error::o venv quebrado não foi recriado"; exit 1; }
+          grep -q '"comfyui_versao": "v0.46.0"' primeiro.json
+
+      - name: O ComfyUI abre na versão fixa com os nós do TRELLIS.2
+        shell: bash
+        run: |
+          ./target/debug/fornalha-cli comfyui abrir | tee abrir.json
+          grep -q '"versao": "0.46.0"' abrir.json
+          curl -s http://127.0.0.1:8188/object_info | python -c "import json,sys; d=json.load(sys.stdin); assert 'Trellis2Conditioning' in d, 'sem os nós do TRELLIS.2'; print(len(d), 'nós, TRELLIS.2 presente')"
+
+  # Cada link de download entrega o arquivo certo; o 100STYLE é baixado inteiro e conferido pela soma.
+  links:
+    name: Links de download
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Conferir os links (e baixar o 100STYLE inteiro)
+        run: python -I testes/downloads/conferir_links.py --completo
+
   geracoes:
     name: Gerações de verdade (${{ matrix.nome }}) — Blender, Godot e o jogo
     runs-on: ${{ matrix.os }}
@@ -125,7 +239,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/pacotes
-          key: pacotes-v2-${{ runner.os }}
+          key: pacotes-v3-${{ runner.os }}
 
       - name: Baixar os pacotes de conteúdo (como o botão Baixar da janela)
         shell: bash

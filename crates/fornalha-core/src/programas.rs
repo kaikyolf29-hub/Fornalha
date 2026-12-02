@@ -134,7 +134,7 @@ pub fn estado(paths: &Paths) -> Value {
         let ultima = std::fs::read_to_string(log(paths, p)).ok().and_then(|t| t.lines().last().map(String::from));
         m.insert(
             p.id().into(),
-            json!({"baixando": marca(paths, p).is_file(), "mb": mb, "versao": d.versao, "tamanho": d.tamanho, "ultima": ultima}),
+            json!({"baixando": crate::vez::em_curso(&marca(paths, p)), "mb": mb, "versao": d.versao, "tamanho": d.tamanho, "ultima": ultima}),
         );
     }
     Value::Object(m)
@@ -215,11 +215,21 @@ pub fn executavel(paths: &Paths, p: Programa) -> PathBuf {
 /// Baixa, confere, extrai e põe no lugar. Devolve o executável. Demora (centenas de MB).
 pub async fn baixar_e_esperar(paths: &Paths, p: Programa) -> Resultado<PathBuf> {
     let d = download(p, cfg!(windows)).ok_or_else(|| Erro::novo("sem_download", format!("O {} não é baixado pela Fornalha.", p.nome())))?;
+    let vez = pegar_vez(paths, p)?;
+    baixar_com_vez(paths, &d, vez).await
+}
+
+/// Um download por programa: o segundo clique não baixa outro por cima.
+fn pegar_vez(paths: &Paths, p: Programa) -> Resultado<crate::vez::Vez> {
+    crate::vez::Vez::pegar(&marca(paths, p)).ok_or_else(|| Erro::novo("ja_baixando", format!("O {} já está sendo baixado.", p.nome())))
+}
+
+async fn baixar_com_vez(paths: &Paths, d: &Download, vez: crate::vez::Vez) -> Resultado<PathBuf> {
+    let p = d.programa;
     let base = pasta(paths);
     std::fs::create_dir_all(&base).map_err(|e| Erro::io(&base, e))?;
-    std::fs::write(marca(paths, p), crate::util::agora_iso()).ok();
-    let r = instalar(paths, &d, &base).await;
-    let _ = std::fs::remove_file(marca(paths, p));
+    let r = instalar(paths, d, &base).await;
+    drop(vez);
     match &r {
         Ok(exe) => registrar(paths, p, &format!("pronto: {}", exe.display())),
         Err(e) => registrar(paths, p, &format!("ERRO: {}", e.mensagem)),
@@ -401,15 +411,12 @@ async fn extrair(arquivo: &Path, destino: &Path) -> Resultado<()> {
 /// Começa o download em segundo plano (para a janela). O progresso aparece em `estado`.
 pub async fn baixar(paths: &Paths, p: Programa) -> Resultado<Value> {
     let d = download(p, cfg!(windows)).ok_or_else(|| Erro::novo("sem_download", format!("O {} não é baixado pela Fornalha.", p.nome())))?;
-    if marca(paths, p).is_file() {
+    let Ok(vez) = pegar_vez(paths, p) else {
         return Ok(json!({"iniciado": false, "ja_baixando": true}));
-    }
-    let base = pasta(paths);
-    std::fs::create_dir_all(&base).map_err(|e| Erro::io(&base, e))?;
-    std::fs::write(marca(paths, p), crate::util::agora_iso()).ok();
-    let paths = paths.clone();
+    };
+    let (paths, d2) = (paths.clone(), d.clone());
     tokio::spawn(async move {
-        let _ = baixar_e_esperar(&paths, p).await;
+        let _ = baixar_com_vez(&paths, &d2, vez).await;
     });
     Ok(json!({"iniciado": true, "versao": d.versao, "tamanho": d.tamanho}))
 }

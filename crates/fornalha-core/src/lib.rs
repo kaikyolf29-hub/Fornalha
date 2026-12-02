@@ -46,5 +46,6 @@ pub mod projeto;
 pub mod recibos;
 pub mod servico;
 pub mod util;
+pub mod vez;
 pub mod vistas;
 pub mod workers;

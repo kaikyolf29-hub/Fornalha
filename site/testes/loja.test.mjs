@@ -1,0 +1,92 @@
+// Testes da loja (node --test site/testes). Sem rede: o fetch é simulado.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { conferirAssinaturaStripe, gerarChave, conferirChave, b64url, registrarCompra, dataDe, ehDaFornalha, LINKS_DA_FORNALHA, URL_COMPRA } from "../lib/loja.js";
+
+async function parDeChaves() {
+  const k = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const privada = b64url(await crypto.subtle.exportKey("pkcs8", k.privateKey));
+  const publica = b64url(await crypto.subtle.exportKey("raw", k.publicKey));
+  return { privada, publica };
+}
+
+async function assinarStripe(corpo, segredo, t) {
+  const c = await crypto.subtle.importKey("raw", new TextEncoder().encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const s = await crypto.subtle.sign("HMAC", c, new TextEncoder().encode(`${t}.${corpo}`));
+  return `t=${t},v1=${[...new Uint8Array(s)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+test("assinatura do webhook da Stripe: certa passa; errada, velha ou sem segredo não", async () => {
+  const corpo = '{"type":"checkout.session.completed"}';
+  const t = 1_800_000_000;
+  const cab = await assinarStripe(corpo, "whsec_teste", t);
+  assert.equal(await conferirAssinaturaStripe(corpo, cab, "whsec_teste", t + 10), true);
+  assert.equal(await conferirAssinaturaStripe(corpo + " ", cab, "whsec_teste", t + 10), false);
+  assert.equal(await conferirAssinaturaStripe(corpo, cab, "whsec_outro", t + 10), false);
+  assert.equal(await conferirAssinaturaStripe(corpo, cab, "whsec_teste", t + 3600), false);
+  assert.equal(await conferirAssinaturaStripe(corpo, null, "whsec_teste", t), false);
+  assert.equal(await conferirAssinaturaStripe(corpo, cab, "", t), false);
+});
+
+test("chave gerada pela loja é conferida com a pública e não com outra", async () => {
+  const a = await parDeChaves();
+  const b = await parDeChaves();
+  const chave = await gerarChave({ compra: "cs_test_1", email: "p@exemplo.com", data: "2026-11-28" }, a.privada);
+  assert.match(chave, /^FORNALHA-[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  assert.deepEqual(await conferirChave(chave, a.publica), { p: "fornalha3d", v: 1, c: "cs_test_1", e: "p@exemplo.com", d: "2026-11-28" });
+  assert.equal(await conferirChave(chave, b.publica), null);
+  // a mesma compra gera a mesma chave (Ed25519 é determinístico)
+  assert.equal(await gerarChave({ compra: "cs_test_1", email: "p@exemplo.com", data: "2026-11-28" }, a.privada), chave);
+});
+
+test("a chave de exemplo que o teste do Rust confere continua válida", async () => {
+  const f = JSON.parse(readFileSync(new URL("../../crates/fornalha-core/tests/fixtures/chave_da_loja.json", import.meta.url)));
+  const d = await conferirChave(f.chave, f.publica);
+  assert.equal(d.c, f.compra);
+});
+
+test("registrar a compra: só pago, e-mail em minúsculas, grava no Supabase sem duplicar", async () => {
+  const { privada } = await parDeChaves();
+  const chamadas = [];
+  globalThis.fetch = async (url, op) => { chamadas.push({ url, op }); return new Response(null, { status: 201 }); };
+  const env = { CHAVE_PRIVADA_ASSINATURA: privada, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
+  assert.equal(await registrarCompra(env, { id: "cs_test_2", payment_link: LINKS_DA_FORNALHA[0], payment_status: "unpaid", created: 1_800_000_000 }), null);
+  assert.equal(chamadas.length, 0);
+  const r = await registrarCompra(env, { id: "cs_test_2", payment_link: LINKS_DA_FORNALHA[0], payment_status: "paid", created: 1_800_000_000, customer_details: { email: "Pessoa@Exemplo.com" }, currency: "brl", amount_total: 7900, livemode: false });
+  assert.equal(r.email, "pessoa@exemplo.com");
+  assert.equal(chamadas.length, 1);
+  assert.match(chamadas[0].url, /compras\?on_conflict=stripe_sessao$/);
+  assert.match(chamadas[0].op.headers.prefer, /ignore-duplicates/);
+  const linha = JSON.parse(chamadas[0].op.body)[0];
+  assert.equal(linha.valor, 7900);
+  assert.equal(linha.moeda, "brl");
+  assert.equal(linha.chave, r.chave);
+  assert.equal(dataDe(1_800_000_000), "2027-01-15");
+  // cupom de 100%: a Stripe manda "no_payment_required" e a chave sai do mesmo jeito
+  const gratis = await registrarCompra(env, { id: "cs_live_cupom", payment_link: LINKS_DA_FORNALHA[0], payment_status: "no_payment_required", created: 1_800_000_000, customer_details: { email: "a@b.com" }, currency: "brl", amount_total: 0 });
+  assert.ok(gratis && gratis.chave.startsWith("FORNALHA-"));
+  // pagamento ainda não confirmado (Pix/boleto pendente) não vira chave
+  assert.equal(await registrarCompra(env, { id: "cs_live_pendente", payment_link: LINKS_DA_FORNALHA[0], payment_status: "unpaid", created: 1_800_000_000 }), null);
+});
+
+test("só compra feita pelos links da Fornalha vira chave (a conta vende outros produtos)", async () => {
+  const { privada } = await parDeChaves();
+  let chamou = false;
+  globalThis.fetch = async () => { chamou = true; return new Response(null, { status: 201 }); };
+  const env = { CHAVE_PRIVADA_ASSINATURA: privada, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk" };
+  const outro = { id: "cs_live_outro", payment_status: "paid", created: 1_800_000_000, payment_link: "plink_de_outro_produto", customer_details: { email: "a@b.com" } };
+  assert.equal(ehDaFornalha(outro), false);
+  assert.equal(await registrarCompra(env, outro), null);
+  assert.equal(await registrarCompra(env, { ...outro, payment_link: undefined }), null);
+  assert.equal(chamou, false);
+  assert.equal(ehDaFornalha({ ...outro, payment_link: LINKS_DA_FORNALHA[0] }), true);
+  assert.ok(URL_COMPRA.pt.startsWith("https://buy.stripe.com/") && URL_COMPRA.en.startsWith("https://buy.stripe.com/"));
+});
+
+test("o site aponta o botão Comprar para os links da Fornalha", async () => {
+  const pt = readFileSync(new URL("../publico/index.html", import.meta.url), "utf8");
+  const en = readFileSync(new URL("../publico/en/index.html", import.meta.url), "utf8");
+  assert.ok(pt.includes(URL_COMPRA.pt) && !pt.includes(URL_COMPRA.en));
+  assert.ok(en.includes(URL_COMPRA.en) && !en.includes(URL_COMPRA.pt));
+});

@@ -169,6 +169,10 @@ pub fn candidatos(programa: Programa, a: &Ambiente) -> Vec<PathBuf> {
                     c.push(h.join(".local/share/erethea/erethea"));
                 }
             }
+            if a.windows {
+                // instalada pelo botão Baixar da Fornalha (o executável de linha de comando primeiro)
+                c.push(a.pasta_fornalha.join("erethea").join("erethea.console.exe"));
+            }
             c.push(a.pasta_fornalha.join("erethea").join(exe("erethea")));
         }
     }
@@ -259,7 +263,12 @@ pub fn ler_versao(programa: Programa, saida: &str) -> Option<String> {
                             }
                         }
                         if v.len() >= 2 {
-                            return Some(v.join("."));
+                            let base = v.join(".");
+                            // "4.8.beta.erethea-1.0.3.140187df1": a versão da própria Erethea vem na frente
+                            return Some(match versao_da_erethea(saida).filter(|_| programa == Programa::Erethea) {
+                                Some(propria) => format!("{propria} · {base}"),
+                                None => base,
+                            });
                         }
                     }
                 }
@@ -269,8 +278,23 @@ pub fn ler_versao(programa: Programa, saida: &str) -> Option<String> {
     }
 }
 
-/// "4.6.1.stable" → "4.6" (vai em config/features do project.godot).
+/// "...erethea-1.0.3.abc" → "1.0.3"; "...erethea-4.8.0-beta.2.8f43c43ca" → "4.8.0-beta.2" (sem o código
+/// da compilação no fim).
+fn versao_da_erethea(saida: &str) -> Option<String> {
+    let resto = &saida[saida.find("erethea-")? + "erethea-".len()..];
+    let token: String = resto.chars().take_while(|c| !c.is_whitespace()).collect();
+    let mut partes: Vec<&str> = token.split('.').collect();
+    // o último pedaço é o código da compilação (hex com 7+ letras): fica de fora
+    if partes.len() > 1 && partes.last().is_some_and(|p| p.len() >= 7 && p.chars().all(|c| c.is_ascii_hexdigit())) {
+        partes.pop();
+    }
+    let v = partes.join(".");
+    (v.starts_with(|c: char| c.is_ascii_digit()) && v.contains('.')).then_some(v)
+}
+
+/// "4.6.1.stable" → "4.6" (vai em config/features do project.godot); na Erethea, "1.0.3 · 4.8.beta" → "4.8".
 pub fn recurso_da_engine(versao: &str) -> String {
+    let versao = versao.rsplit(" · ").next().unwrap_or(versao);
     let p: Vec<&str> = versao.split('.').take(2).collect();
     if p.len() == 2 && p.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())) {
         p.join(".")
@@ -313,6 +337,23 @@ pub async fn rodar(caminho: &Path, args: &[&str], tempo: Duration, pasta: Option
 }
 
 pub async fn rodar_com_env(caminho: &Path, args: &[&str], tempo: Duration, pasta: Option<&Path>, env: &[(&str, &str)]) -> Resultado<Saida> {
+    rodar_em(caminho, args, tempo, pasta, env, false).await
+}
+
+/// Como `rodar_com_env`, para trabalho pesado (Blender, IA no processador): prioridade baixa e, no modo
+/// "metade" dos Ajustes, metade dos núcleos.
+pub async fn rodar_pesado(caminho: &Path, args: &[&str], tempo: Duration, pasta: Option<&Path>, env: &[(&str, &str)]) -> Resultado<Saida> {
+    rodar_em(caminho, args, tempo, pasta, env, true).await
+}
+
+async fn rodar_em(
+    caminho: &Path,
+    args: &[&str],
+    tempo: Duration,
+    pasta: Option<&Path>,
+    env: &[(&str, &str)],
+    pesado: bool,
+) -> Resultado<Saida> {
     let mut cmd = tokio::process::Command::new(caminho);
     cmd.args(args)
         .stdin(std::process::Stdio::null())
@@ -325,7 +366,11 @@ pub async fn rodar_com_env(caminho: &Path, args: &[&str], tempo: Duration, pasta
     if let Some(p) = pasta {
         cmd.current_dir(p);
     }
-    crate::util::hide_console(&mut cmd);
+    if pesado {
+        crate::util::processo_pesado(&mut cmd);
+    } else {
+        crate::util::hide_console(&mut cmd);
+    }
     let inicio = std::time::Instant::now();
     let filho = cmd.spawn().map_err(|e| Erro::novo("programa_nao_abriu", format!("Não consegui abrir {}: {e}", caminho.display())))?;
     match tokio::time::timeout(tempo, filho.wait_with_output()).await {

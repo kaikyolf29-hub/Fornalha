@@ -113,6 +113,7 @@ async function api(method, path, body) {
   if (status >= 400) {
     const e = new Error((corpo && corpo.erro && (corpo.erro.mensagem || corpo.erro)) || ("Erro " + status));
     e.codigo = corpo && corpo.erro && corpo.erro.codigo;
+    if (e.codigo === "teste_acabou") mostrarFimDoTeste(e.message);
     throw e;
   }
   return corpo;
@@ -145,6 +146,16 @@ async function urlDoModelo(caminho) {
     return URL.createObjectURL(new Blob([bytes], { type: "model/gltf-binary" }));
   } catch { return null; }
 }
+/** O arquivo inteiro em bytes (para o Estúdio 3D abrir o glb). */
+async function lerBytes(caminho) {
+  if (!tauri || !caminho) return null;
+  const r = await tauri.invoke("ler_arquivo", { caminho });
+  const bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+// ponte para o Estúdio 3D (módulo à parte, estudio.js)
+window.Fornalha = { ferramenta, mensagem, calor, esc, pinta, dataUrl, lerBytes, raiz: () => raiz, escolher: (t) => escolherArquivo(t) };
 let urlVisualizador = null;
 async function abrirVisualizador(caminho) {
   const url = await urlDoModelo(caminho);
@@ -213,6 +224,8 @@ async function carregar(s) {
     await carregarBase();
     if (s === "projeto") await pintarProjeto();
     else if (s === "forjar") pintarForjar();
+    else if (s === "movimento") await pintarMovimento();
+    else if (s === "mapa") pintarMapa();
     else if (s === "galeria") await pintarGaleria();
     else if (s === "testar") pintarTestar();
     else if (s === "licencas") await pintarLicencas();
@@ -251,12 +264,23 @@ function pintarColuna() {
   if ((rec.conversa || []).length) partesIgnis.push("cérebro");
   if ((rec.imagem || []).length) partesIgnis.push("imagem");
   if ((rec.voz || []).length) partesIgnis.push("voz");
-  const engine = biblia && biblia.engine === "erethea" ? prog.erethea : prog.godot;
+  // a Erethea é a engine principal: aparece sempre; a Godot só quando o projeto é dela ou como reserva
+  const ere = prog.erethea || {}, god = prog.godot || {};
+  const projetoGodot = biblia && biblia.engine === "godot";
+  const versao = (p, padrao) => (p.versao ? p.versao : padrao);
+  let engines;
+  if (projetoGodot) {
+    engines = linha(god.achado, "Godot", god.achado ? versao(god, "achada") + " (este projeto)" : "não encontrada");
+  } else {
+    engines = linha(ere.achado, "Erethea Engine", ere.achado ? versao(ere, "achada")
+      : god.achado ? "não encontrada: o jogo testa na Godot por enquanto (Máquina → Programas)" : "não encontrada (Máquina → Programas → Baixar ou Escolher)");
+    if (god.achado) engines += linha(true, "Godot", versao(god, "achada") + " (reserva)");
+  }
   pinta($("ferramentas-estado"), `<h3>Oficina</h3>
     ${linha(ig.conectado, "Ignis", ig.conectado ? (partesIgnis.length ? partesIgnis.join(", ") : "aberto, sem modelos preparados") : "fechado: sem cérebro, imagem e voz")}
     ${linha(prog.blender && prog.blender.achado, "Blender", prog.blender && prog.blender.achado ? prog.blender.versao || "achado" : "não encontrado")}
-    ${linha(engine && engine.achado, engine ? engine.nome : "Engine", engine && engine.achado ? engine.versao || "achada" : "não encontrada")}`);
-  if (estado) pinta($("rodape"), `<strong>Pronta para agentes</strong><span class="mono">${esc(estado.endereco_mcp.replace("http://", ""))}</span>`);
+    ${engines}`);
+  if (estado) pinta($("rodape"), `<strong>Pronta para agentes</strong><span class="mono">${esc(estado.endereco_mcp.replace("http://", ""))}</span><span class="versao-rodape">${esc("Fornalha " + ((info && info.versao) || "") + " · " + textoDaCompilacao())}</span>`);
 }
 
 // ---------- Projeto ----------
@@ -505,7 +529,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-tocar]");
   if (!b) return;
   const url = await dataUrl(b.dataset.tocar);
-  if (url) { const a = new Audio(url); a.play(); }
+  if (url) { const a = new Audio(url); a.play(); } else abrirArquivo(b.dataset.tocar); // longo demais: o player do sistema
 });
 
 // ---------- Galeria ----------
@@ -520,23 +544,47 @@ async function pintarGaleria() {
   const lista = todos.filter((r) => !filtroGaleria || r.arquivo.startsWith(filtroGaleria + "/"));
   if (!lista.length) { pinta($("galeria"), `<p class="vazio">Nada forjado ainda. Vá até Forjar.</p>`); return; }
   $("galeria")._html = null;
+  const AUDIO = /\.(wav|ogg|mp3|flac)$/i, VIDEO = /\.(mp4|avi|webm|mov)$/i, IMAGEM = /\.(png|jpe?g|webp)$/i;
   $("galeria").innerHTML = lista.map((r, i) => {
     const venda = r.modelo.uso_comercial === "sim";
-    const ver3d = r.arquivo.endsWith(".glb") ? `<button class="botao ver-3d" data-ver3d="${esc(raiz + "/" + r.arquivo)}">Ver em 3D</button>` : "";
-    return `<div class="cartao-asset"><div class="vitrine" id="vit-${i}">${ver3d}${r.arquivo.endsWith(".wav") ? `<button class="botao" data-tocar="${esc(raiz + "/" + r.arquivo)}">Ouvir</button>` : "carregando"}</div>
+    const cheio = raiz + "/" + r.arquivo;
+    // o que um clique faz: 3D no visualizador, imagem grande, áudio tocando; "Abrir" usa o programa do sistema
+    const tipo = r.arquivo.endsWith(".glb") ? "3d" : AUDIO.test(r.arquivo) ? "audio" : VIDEO.test(r.arquivo) ? "video" : IMAGEM.test(r.arquivo) ? "imagem" : "outro";
+    const acoes = [
+      tipo === "3d" ? `<button class="botao" data-ver3d="${esc(cheio)}">Ver em 3D</button>` : "",
+      tipo === "audio" ? `<button class="botao" data-ouvir="${esc(cheio)}" data-vit="vit-${i}">Ouvir</button>` : "",
+      tipo === "imagem" ? `<button class="botao" data-ampliar="${esc(cheio)}">Ampliar</button>` : "",
+      `<button class="botao" data-abrir="${esc(cheio)}" title="Abre no programa do sistema">Abrir</button>`,
+    ].join("");
+    return `<div class="cartao-asset"><div class="vitrine clicavel" id="vit-${i}" data-tipo="${tipo}" data-caminho="${esc(cheio)}" title="Clique para ver">${tipo === "audio" ? "♪ áudio" : tipo === "video" ? "▶ vídeo" : "carregando"}</div>
       <div class="info"><strong>${esc(nomeArquivo(r.arquivo))}</strong><small>${esc(r.modelo.nome)}</small>
-      <span><span class="selo ${venda ? "venda" : "teste"}">${venda ? "Pode vender" : esc(r.modelo.licenca)}</span>${foraDoGuia.has(r.arquivo) ? ` <span class="selo teste">Fora do guia</span>` : ""}</span></div></div>`;
+      <span><span class="selo ${venda ? "venda" : "teste"}">${venda ? "Pode vender" : esc(r.modelo.licenca)}</span>${foraDoGuia.has(r.arquivo) ? ` <span class="selo teste">Fora do guia</span>` : ""}</span>
+      <div class="acoes-asset">${acoes}</div></div></div>`;
   }).join("");
   lista.forEach(async (r, i) => {
     const el = $("vit-" + i);
-    if (!el || r.arquivo.endsWith(".wav")) return;
-    let alvo = null;
-    if (r.arquivo.endsWith(".png")) alvo = r.arquivo;
-    else if (r.arquivo.endsWith(".glb")) alvo = r.arquivo.replace(/\.glb$/, ".previa.png");
-    else if (/\.(mp4|avi)$/.test(r.arquivo)) { el.innerHTML = `<button class="botao" data-abrir="${esc(raiz + "/" + r.arquivo)}">Abrir vídeo</button>`; return; }
-    const url = alvo ? await dataUrl(raiz + "/" + alvo) : null;
-    el.innerHTML = url ? `<img src="${url}" alt="">` : "sem prévia";
+    if (!el || el.dataset.tipo === "audio" || el.dataset.tipo === "video" || el.dataset.tipo === "outro") {
+      if (el && el.dataset.tipo === "outro") el.textContent = "sem prévia";
+      return;
+    }
+    const alvo = el.dataset.tipo === "imagem" ? r.arquivo : r.arquivo.replace(/\.glb$/, ".previa.png");
+    const url = await dataUrl(raiz + "/" + alvo);
+    el.innerHTML = url ? `<img src="${url}" alt="">` : (el.dataset.tipo === "3d" ? "sem prévia — clique para ver em 3D" : "sem prévia");
   });
+}
+async function ampliarImagem(caminho) {
+  const url = await dataUrl(caminho);
+  if (!url) return abrirArquivo(caminho); // grande demais para a janela: abre no programa do sistema
+  $("vis-imagem-nome").textContent = nomeArquivo(caminho);
+  $("vis-imagem-img").src = url;
+  $("vis-imagem").showModal();
+}
+async function ouvirAudio(caminho, vitrine) {
+  const url = await dataUrl(caminho);
+  if (!url) return abrirArquivo(caminho); // música longa passa do limite da prévia: toca no player do sistema
+  const el = vitrine && $(vitrine);
+  if (el) { el.innerHTML = `<audio controls autoplay src="${url}"></audio>`; return; }
+  new Audio(url).play();
 }
 let foraDoGuia = new Set();
 $("conferir-estilo").addEventListener("click", async () => {
@@ -549,18 +597,153 @@ $("conferir-estilo").addEventListener("click", async () => {
     pintarGaleria();
   } catch (err) { mensagem(err.message, err.codigo === "sem_paleta" ? "alerta" : "erro"); }
 });
-$("galeria").addEventListener("click", (e) => { const b = e.target.closest("[data-ver3d]"); if (b) abrirVisualizador(b.dataset.ver3d); });
+$("galeria").addEventListener("click", (e) => {
+  const b3 = e.target.closest("[data-ver3d]"); if (b3) return abrirVisualizador(b3.dataset.ver3d);
+  const bi = e.target.closest("[data-ampliar]"); if (bi) return ampliarImagem(bi.dataset.ampliar);
+  const ba = e.target.closest("[data-ouvir]"); if (ba) return ouvirAudio(ba.dataset.ouvir, ba.dataset.vit);
+  const v = e.target.closest(".vitrine.clicavel");
+  if (!v || e.target.closest("audio")) return;
+  const c = v.dataset.caminho;
+  if (v.dataset.tipo === "3d") abrirVisualizador(c);
+  else if (v.dataset.tipo === "imagem") ampliarImagem(c);
+  else if (v.dataset.tipo === "audio") ouvirAudio(c, v.id);
+  else abrirArquivo(c);
+});
+$("vis-imagem-fechar").addEventListener("click", () => $("vis-imagem").close());
 $("filtros-galeria").addEventListener("click", (e) => { const b = e.target.closest("[data-filtro]"); if (b) { filtroGaleria = b.dataset.filtro; pintarGaleria(); } });
+
+// ---------- Movimento ----------
+const ETIQUETAS_MOV = ["andar", "correr", "ataque", "espada", "soco", "chute", "defesa", "esquiva", "dano", "morte", "zumbi", "agachado", "de_costas", "de_lado", "pular", "gesto"];
+let etiquetaMov = "";
+let buscaMov = "";
+function personagensDoProjeto() {
+  const vistos = new Set();
+  return recibos.map((r) => r.arquivo).filter((a) => /^(Characters|Enemies)\/.+\.glb$/.test(a) && !vistos.has(a) && vistos.add(a));
+}
+// ===== Mapa =====
+let ultimoMapa = null;
+function pintarMapa() {
+  if (ultimoMapa) mostrarMapa(ultimoMapa);
+}
+async function mostrarMapa(r) {
+  const imgs = await Promise.all(["mapa", "vista_alta", "vista_chegada"].map((k) => dataUrl((r.arquivos || {})[k])));
+  const med = r.medidas || { itens: [] };
+  const linhas = med.itens.map((i) => `<div class="item"><div><strong>${esc(i.nome.replaceAll("_", " "))}</strong><small>${esc(i.explica)}</small></div>
+    <div class="lado"><span class="selo ${i.ok ? "venda" : "erro"}">${esc(typeof i.valor === "object" ? JSON.stringify(i.valor) : String(i.valor))}${i.ok ? "" : " · reprovado"}</span></div></div>`).join("");
+  const st = r.estatisticas || {};
+  $("mapa-resultado").innerHTML = `<p class="nota">${med.aprovado ? "Aprovado pelas medidas (a régua não achou o que mede; olhe as imagens)." : "Reprovado: veja os itens em vermelho."}
+    ${numero(st.arvores || 0, 0)} árvores · ${numero(st.arbustos || 0, 0)} arbustos · ${numero(st.pedras || 0, 0)} pedras · ${st.pontes || 0} ponte(s)</p>
+    <div class="capturas">${imgs.filter(Boolean).map((u) => `<img src="${u}" alt="Mapa">`).join("")}</div>
+    ${(r.avisos || []).length ? `<p class="nota">${r.avisos.map(esc).join("<br>")}</p>` : ""}
+    <div class="lista">${linhas}</div><p class="nota">${esc(r.proximo || "")}</p>`;
+}
+async function gerarMapa(botao, novaSemente) {
+  if (!biblia) return mensagem("Abra um projeto antes.", "alerta");
+  const mudar = {};
+  if ($("mapa-tamanho").value) mudar.tamanho_m = Number($("mapa-tamanho").value);
+  if ($("mapa-relevo").value) mudar.relevo = { estilo: $("mapa-relevo").value };
+  if ($("mapa-clima").value) mudar.clima = $("mapa-clima").value;
+  if ($("mapa-hora").value) mudar.hora = $("mapa-hora").value;
+  const args = { mudar };
+  if (novaSemente) args.seed = Math.floor(Math.random() * 100000);
+  const texto = botao.textContent;
+  botao.disabled = true; botao.textContent = "Gerando…"; calor(true);
+  try { ultimoMapa = await ferramenta("generate_map", args); await mostrarMapa(ultimoMapa); }
+  catch (err) { mensagem(err.message, "erro"); }
+  finally { botao.disabled = false; botao.textContent = texto; calor(false); }
+}
+$("mapa-gerar").addEventListener("click", () => gerarMapa($("mapa-gerar"), false));
+$("mapa-semente").addEventListener("click", () => gerarMapa($("mapa-semente"), true));
+
+async function pintarMovimento() {
+  const sel = $("mov-personagem");
+  const lista = biblia ? personagensDoProjeto() : [];
+  const atual = sel.value;
+  pinta(sel, lista.length ? lista.map((a) => `<option value="${esc(a)}" ${a === atual ? "selected" : ""}>${esc(a)}</option>`).join("") : `<option value="">Nenhum personagem com esqueleto</option>`);
+  pinta($("mov-etiquetas"), [["", "Tudo"], ...ETIQUETAS_MOV.map((e) => [e, e.replace("_", " ")])].map(([v, n]) => `<button data-etiqueta="${esc(v)}" class="${v === etiquetaMov ? "ativo" : ""}">${esc(n)}</button>`).join(""));
+  if (biblia) await pintarBanco();
+}
+async function pintarBanco() {
+  pinta($("mov-banco"), `<p class="vazio">Lendo o banco (a primeira vez cataloga as capturas no Blender)…</p>`);
+  try {
+    const r = await ferramenta("list_motions", { busca: buscaMov || undefined, etiquetas: etiquetaMov ? [etiquetaMov] : [], limite: 40 });
+    pinta($("mov-fontes"), r.fontes.map((f) => `<strong>${esc(f.nome)}</strong> · ${esc(f.licenca)} · ${f.clipes} clipes${f.credito ? ` · crédito: ${esc(f.credito)}` : ""}`).join("<br>")
+      + ((r.pacotes_que_faltam || []).length ? `<br>Para ter mais: Máquina → Pacotes (${r.pacotes_que_faltam.map(esc).join(", ")}).` : ""));
+    if (!r.clipes.length) { pinta($("mov-banco"), `<p class="vazio">Nada no banco com esse filtro.</p>`); return; }
+    $("mov-banco")._html = null;
+    $("mov-banco").innerHTML = r.clipes.map((c) => `<div class="item"><div><strong>${esc(c.nome)}</strong>
+        <small>${esc(c.fonte)} · ${numero(c.segundos || 0, 1)} s${c.laco ? " · laço" : ""} · ${esc((c.etiquetas || []).join(", "))}</small></div>
+      <div class="lado"><input type="text" value="${esc((c.etiquetas || [])[0] || "")}" data-como="${esc(c.id)}" style="width:130px" title="Nome da animação no jogo">
+        <button class="botao" data-aplicar="${esc(c.id)}" data-ciclo="${(c.etiquetas || []).some((e) => e === "andar" || e === "correr") && !c.laco ? "1" : ""}">Pôr no personagem</button></div></div>`).join("")
+      + `<p class="nota">${esc(r.total)} clipes no total. ${esc(r.dica)}</p>`;
+  } catch (e) { pinta($("mov-banco"), `<p class="vazio">${esc(e.message)}</p>`); }
+}
+async function mostrarConferencia(r, titulo) {
+  if (window.FornalhaEstudio) window.FornalhaEstudio.marcar(r);
+  const anims = r.animacoes || [];
+  const ok = anims.filter((a) => a.aprovado).length;
+  const img = r.arquivos && r.arquivos.imagem ? await dataUrl(r.arquivos.imagem) : null;
+  const linhas = anims.map((a) => `<div class="item"><div><strong>${esc(a.nome)}</strong>
+      <small>${a.problemas.length ? a.problemas.slice(0, 3).map((p) => esc(p.explicacao)).join("<br>") : "Nada que a régua mede passou do limite."}</small></div>
+    <div class="lado"><span class="selo ${a.aprovado ? "venda" : "erro"}">${a.aprovado ? "Aprovada pela régua" : "Reprovada"}</span></div></div>`).join("");
+  const corrigidas = r.correcoes ? Object.keys(r.correcoes) : [];
+  $("mov-resultado").innerHTML = `
+    <div class="veredito ${r.aprovado ? "passou" : "falhou"}"><strong>${esc(titulo)}: ${ok} de ${anims.length} sem defeito medido</strong>
+      <span>${corrigidas.length ? "Corrigidas sozinhas: " + corrigidas.map(esc).join(", ") : ""}</span>
+      ${r.arquivos && r.arquivos.video ? `<button class="botao" data-abrir="${esc(r.arquivos.video)}" style="margin-left:auto">Abrir vídeo</button>` : ""}</div>
+    ${(r.creditos_obrigatorios || []).length ? `<p class="nota">Créditos obrigatórios: ${r.creditos_obrigatorios.map(esc).join("; ")}</p>` : ""}
+    ${img ? `<div class="capturas"><img src="${img}" alt="Conferência: o pior quadro de cada animação, ossos ruins em vermelho"></div>` : ""}
+    <div class="lista">${linhas}</div><p class="nota">${esc(r.dica || "")}</p>`;
+}
+async function acaoMovimento(botao, nome, args, titulo) {
+  if (!biblia) return mensagem("Abra um projeto antes.", "alerta");
+  const arquivo = $("mov-personagem").value;
+  if (!arquivo) return mensagem("Crie um personagem antes (Forjar).", "alerta");
+  const texto = botao.textContent;
+  botao.disabled = true; botao.textContent = "Trabalhando…"; calor(true);
+  try {
+    const r = await ferramenta(nome, { arquivo, ...args });
+    if (nome === "show_skeleton") {
+      const img = await dataUrl(r.imagem);
+      $("mov-resultado").innerHTML = `${img ? `<div class="capturas"><img src="${img}" alt="Esqueleto com os ossos numerados"></div>` : ""}
+        ${(r.avisos || []).length ? `<p class="nota">${r.avisos.map(esc).join("<br>")}</p>` : `<p class="nota">Nenhum aviso no esqueleto.</p>`}
+        <div class="lista">${r.ossos.map((o) => `<div class="item"><div><strong>${o.n}. ${esc(o.nome)}</strong><small>pai: ${esc(o.pai || "—")} · ${numero(o.comprimento_cm, 1)} cm${o.mola ? " · mola" : ""}</small></div>
+          <div class="lado"><span class="selo">${o.vertices_que_carrega} vértices</span></div></div>`).join("")}</div>`;
+    } else await mostrarConferencia(r, titulo);
+    return r;
+  } catch (err) { mensagem(err.message, err.codigo === "precisa_aceite" ? "alerta" : "erro"); return null; }
+  finally { botao.disabled = false; botao.textContent = texto; calor(false); }
+}
+$("mov-conferir").addEventListener("click", () => acaoMovimento($("mov-conferir"), "check_motion", { imagens: "todas" }, "Conferência"));
+$("mov-corrigir").addEventListener("click", () => acaoMovimento($("mov-corrigir"), "check_motion", { imagens: "todas", corrigir: true }, "Conferência com correção"));
+$("mov-esqueleto").addEventListener("click", () => acaoMovimento($("mov-esqueleto"), "show_skeleton", {}, "Esqueleto"));
+$("mov-vestir").addEventListener("click", async () => {
+  const roupa = await escolherArquivo("Roupa ou armadura (glb, obj, fbx)");
+  if (!roupa) return;
+  const r = await acaoMovimento($("mov-vestir"), "dress_character", { roupa, rigido: $("mov-rigido").value, encaixar: $("mov-encaixar").checked }, "Roupa vestida");
+  if (r && r.roupa) mensagem(`Roupa vestida: ${r.roupa.ilhas_rigidas} placas rígidas, ${r.roupa.ilhas_de_pano} partes de pano.`);
+});
+$("mov-etiquetas").addEventListener("click", (e) => { const b = e.target.closest("[data-etiqueta]"); if (b) { etiquetaMov = b.dataset.etiqueta; pintarMovimento(); } });
+let esperaBusca = null;
+$("mov-busca").addEventListener("input", (e) => { clearTimeout(esperaBusca); esperaBusca = setTimeout(() => { buscaMov = e.target.value.trim(); pintarBanco(); }, 400); });
+$("mov-banco").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-aplicar]");
+  if (!b) return;
+  const como = (document.querySelector(`[data-como="${CSS.escape(b.dataset.aplicar)}"]`) || {}).value || "";
+  if (!como.trim()) return mensagem("Diga o nome da animação no jogo.", "alerta");
+  await acaoMovimento(b, "apply_motion", { clipes: [{ id: b.dataset.aplicar, como: como.trim(), ciclo: !!b.dataset.ciclo }], video: true }, `"${como.trim()}" no personagem`);
+});
 
 // ---------- Testar ----------
 let ultimoTeste = null;
 function pintarTestar() {
   const prog = (estado && estado.programas) || {};
-  const quer = biblia && biblia.engine === "erethea" ? "erethea" : "godot";
+  // a Erethea é a engine de todo projeto; a Godot só num projeto feito para ela (ou de reserva)
+  const quer = biblia && biblia.engine === "godot" ? "godot" : "erethea";
   const e = prog[quer] || {};
   const outra = prog[quer === "godot" ? "erethea" : "godot"] || {};
-  pinta($("motor"), `<div><strong>${esc(e.nome || "Engine")}${e.achado ? " " + esc(e.versao || "") : ""}</strong>
-    <small>${e.achado ? esc(e.caminho) : outra.achado ? `Não encontrada; a Fornalha usa a ${esc(outra.nome)} (o projeto abre igual nas duas).` : "Nenhuma engine encontrada: instale a Godot ou a Erethea, ou escolha o executável em Máquina."}</small></div>
+  pinta($("motor"), `<div><strong>${esc(e.nome || "Erethea Engine")}${e.achado ? " " + esc(e.versao || "") : ""}</strong>
+    <small>${e.achado ? esc(e.caminho) : outra.achado ? `Não encontrada; por enquanto a Fornalha usa a ${esc(outra.nome)} de reserva (o projeto abre igual nas duas).` : "A Erethea Engine não foi encontrada: baixe em Máquina → Programas, ou escolha o executável lá."}</small></div>
     <span class="selo ${e.achado || outra.achado ? "venda" : "erro"}">${e.achado || outra.achado ? "Pronta" : "Falta a engine"}</span>`);
   if (ultimoTeste) mostrarTeste(ultimoTeste);
 }
@@ -574,7 +757,16 @@ async function acaoEngine(botao, nome, args) {
 }
 $("montar").addEventListener("click", async () => {
   const r = await acaoEngine($("montar"), "import_to_engine", {});
-  if (r) mensagem(`Cenas montadas na ${r.engine}: ${r.cenas.length} cenas.${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}`);
+  if (!r) return;
+  const cenas = Array.isArray(r.cenas) ? r.cenas.length : 0;
+  mensagem(`Cenas montadas na ${r.engine}${cenas ? ": " + cenas + " cenas" : ""}. Abrindo a engine com o projeto…${(r.avisos || []).length ? " " + r.avisos.join(" ") : ""}`);
+  // montar deixa o jogo pronto no disco; a engine abre para a pessoa ver (se já está aberta, não abre outra)
+  try { const a = await ferramenta("open_in_engine", {}); if (a.ja_estava) mensagem(`A ${a.engine} já está aberta neste projeto: as cenas novas aparecem nela.`); }
+  catch (err) { mensagem(err.message, "erro"); }
+});
+$("abrir-engine").addEventListener("click", async () => {
+  const a = await acaoEngine($("abrir-engine"), "open_in_engine", {});
+  if (a) mensagem(a.ja_estava ? `A ${a.engine} já está aberta neste projeto.` : `Abrindo a ${a.engine} com o projeto.`);
 });
 $("rodar-teste").addEventListener("click", async () => {
   const r = await acaoEngine($("rodar-teste"), "run_test", { video: true });
@@ -623,8 +815,16 @@ async function pintarLicencas() {
   const pode = !!info;
   pinta($("estudio"), `<div class="item"><div><strong>Receita anual do estúdio (US$)</strong><small>Algumas licenças são grátis só até um teto de receita.</small></div>
       <input type="number" min="0" step="1000" id="receita" style="width:160px" value="${est.receita_anual_usd ?? ""}" placeholder="não informada" ${pode ? "" : "disabled"}></div>
-    ${Object.entries(grupos).map(([id, g]) => `<div class="item"><div><strong>${esc(g.nome)}</strong><small>${esc(g.texto)}</small></div>
-      <label class="chave"><input type="checkbox" data-aceite="${esc(id)}" ${est.licencas_aceitas.includes(id) ? "checked" : ""} ${pode ? "" : "disabled"}><span>Aceito</span></label></div>`).join("")}`);
+    ${Object.entries(grupos).map(([id, g]) => {
+      const aceita = est.licencas_aceitas.includes(id);
+      // um botão claro (não uma caixinha): o que o aceite libera, o link para ler e como desfazer
+      return `<div class="item aceite ${aceita ? "aceita" : ""}"><div><strong>${esc(g.nome)}</strong> ${aceita ? `<span class="selo venda">Aceita ✓</span>` : `<span class="selo">Não aceita</span>`}
+        ${g.libera ? `<small><b>Libera:</b> ${esc(g.libera)}</small>` : ""}<small>${esc(g.texto)}</small>
+        ${g.url ? `<small><a href="#" data-link="${esc(g.url)}">Ler a licença</a></small>` : ""}</div>
+        <div class="lado">${aceita
+          ? `<button class="botao discreto" data-aceite="${esc(id)}" data-valor="nao" ${pode ? "" : "disabled"}>Desfazer o aceite</button>`
+          : `<button class="botao quente" data-aceite="${esc(id)}" data-valor="sim" ${pode ? "" : "disabled"}>Li e aceito</button>`}</div></div>`;
+    }).join("")}`);
   const filtro = $("filtro-funcao");
   if (filtro.options.length === 1) for (const f of modelos.funcoes) filtro.add(new Option(f.nome, f.id));
   pintarCatalogo();
@@ -643,19 +843,108 @@ function pintarCatalogo() {
   }).join(""));
 }
 $("filtro-funcao").addEventListener("change", pintarCatalogo);
-$("estudio").addEventListener("change", async (e) => {
-  if (!e.target.matches("#receita, [data-aceite]")) return;
+async function salvarEstudio(aceitas, aviso) {
   const receita = $("receita").value.trim();
-  const aceitas = [...document.querySelectorAll("[data-aceite]")].filter((c) => c.checked).map((c) => c.dataset.aceite);
-  try { await api("POST", "/janela/estudio", { receita_anual_usd: receita === "" ? null : Math.max(0, Math.floor(Number(receita))), licencas_aceitas: aceitas }); mensagem("Decisões do estúdio salvas."); carregar("licencas"); }
+  try { await api("POST", "/janela/estudio", { receita_anual_usd: receita === "" ? null : Math.max(0, Math.floor(Number(receita))), licencas_aceitas: aceitas }); mensagem(aviso); carregar("licencas"); }
   catch (err) { mensagem(err.message, "erro"); }
+}
+const aceitasAgora = () => [...((info && info.estudio && info.estudio.licencas_aceitas) || [])];
+$("estudio").addEventListener("change", (e) => {
+  if (e.target.matches("#receita")) salvarEstudio(aceitasAgora(), "Receita do estúdio salva.");
+});
+$("estudio").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-aceite]");
+  if (!b) return;
+  const id = b.dataset.aceite, sim = b.dataset.valor === "sim";
+  const lista = aceitasAgora().filter((x) => x !== id);
+  if (sim) lista.push(id);
+  b.disabled = true;
+  salvarEstudio(lista, sim ? "Licença aceita: o que ela libera já pode ser usado (em Máquina, o que dependia dela fica disponível)." : "Aceite desfeito: a Fornalha volta a usar as alternativas.");
 });
 $("exportar-creditos").addEventListener("click", async () => {
   try { const r = await ferramenta("export_credits"); mensagem(`Créditos salvos em ${r.arquivo}.`); } catch (err) { mensagem(err.message, "erro"); }
 });
 
 // ---------- Máquina ----------
-let vigiaProgramas = null;
+// "compilada em 28/11/2026 às 15:01 (f6a31a0)": a pessoa vê se a Fornalha atualizou
+function textoDaCompilacao() {
+  if (!info || !info.compilacao || info.compilacao === "local") return "compilação local";
+  const d = info.data_compilacao ? new Date(info.data_compilacao) : null;
+  const quando = d && !isNaN(d) ? ` em ${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : "";
+  return `compilada${quando} (${info.compilacao})`;
+}
+// ---------- linhas de instalação: o que está acontecendo aparece na própria linha (pedido de 28/11) ----------
+// começou, andamento (%, MB, velocidade, quanto falta), erro com o motivo e "Tentar de novo", "Instalado ✓",
+// ou o passo que falta antes (com o botão desabilitado e o motivo)
+const naLinha = {}; // id → { comecou } logo depois do clique, ou { erro } se o clique falhou
+const ritmoDaLinha = {}; // id → { bytes, t, vel } para a velocidade
+let vigiaMaquina = null;
+function tamanhoEmBytes(txt) {
+  const m = /([\d.,]+)\s*(GB|MB)/i.exec(txt || "");
+  if (!m) return null;
+  return parseFloat(m[1].replace(",", ".")) * (m[2].toUpperCase() === "GB" ? 1073741824 : 1048576);
+}
+function fmtBytes(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1).replace(".", ",") + " GB" : Math.max(0, Math.round(b / 1048576)) + " MB"; }
+function textoDoAndamento(id, baixado, total) {
+  const agora = Date.now(), r = ritmoDaLinha[id];
+  let vel = r ? r.vel : 0;
+  if (r && baixado > r.bytes && agora - r.t > 800) vel = (baixado - r.bytes) / ((agora - r.t) / 1000);
+  if (!r || (baixado !== r.bytes && agora - r.t > 800)) ritmoDaLinha[id] = { bytes: baixado, t: agora, vel };
+  const pct = total ? Math.min(99, Math.floor((100 * baixado) / total)) : null;
+  const partes = [];
+  if (pct !== null) partes.push(pct + "%");
+  partes.push(total ? `${fmtBytes(baixado)} de ${fmtBytes(total)}` : fmtBytes(baixado));
+  if (vel > 0) {
+    partes.push(fmtBytes(vel) + "/s");
+    if (total) { const seg = (total - baixado) / vel; partes.push("faltam " + (seg > 90 ? Math.round(seg / 60) + " min" : Math.max(1, Math.round(seg)) + " s")); }
+  }
+  return { pct, texto: partes.join(" · ") };
+}
+function linhaInstalavel(l) {
+  const local = naLinha[l.id] || {};
+  const comecando = !!local.comecou && !l.trabalhando && !l.pronto && Date.now() - local.comecou < 90000;
+  if (l.trabalhando || l.pronto) delete naLinha[l.id];
+  const erro = (!l.trabalhando && !comecando && (local.erro || l.erro)) || "";
+  const botao = (rotulo, desabilitado) => l.botao.startsWith("data-link")
+    ? `<a href="#" class="botao" ${l.botao}>${esc(rotulo)}</a>`
+    : `<button class="botao quente" ${l.botao}${desabilitado ? " disabled" : ""}>${esc(rotulo)}</button>`;
+  let selo, detalhe = "", acao = "";
+  if (l.pronto && !l.trabalhando) {
+    selo = `<span class="selo venda">Instalado ✓</span>`;
+    detalhe = l.detalhePronto ? `<small class="mono">${esc(l.detalhePronto)}</small>` : "";
+    acao = l.acaoPronto || "";
+  } else if (l.trabalhando || comecando) {
+    const a = l.andamento && l.andamento.baixado ? textoDoAndamento(l.id, l.andamento.baixado, l.andamento.total) : null;
+    selo = `<span class="selo cobre">${comecando ? "Começando…" : esc(l.rotuloTrabalhando || "Baixando…")}</span>`;
+    detalhe = (a ? `<div class="barra-andamento"><i style="width:${a.pct === null ? 100 : a.pct}%"${a.pct === null ? ' class="sem-total"' : ""}></i></div><small>${esc(a.texto)}${l.andamento.arquivo ? " — " + esc(l.andamento.arquivo) : ""}</small>` : "")
+      + (l.ultima ? `<small class="mono">${esc(l.ultima)}</small>` : comecando ? `<small>Pode continuar usando a Fornalha; o andamento aparece aqui.</small>` : "");
+  } else if (erro) {
+    selo = `<span class="selo erro">Não deu certo</span>`;
+    detalhe = `<small class="erro-linha">${esc(erro)}</small>` + (l.falta ? `<small>${esc(l.falta)}</small>` : "");
+    acao = (l.faltaAcao || "") + botao("Tentar de novo", !!l.falta);
+  } else if (l.falta) {
+    selo = `<span class="selo">Falta um passo antes</span>`;
+    detalhe = `<small>${esc(l.falta)}</small>`;
+    acao = (l.faltaAcao || "") + botao(l.rotulo, true);
+  } else {
+    selo = `<span class="selo">Não instalado</span>`;
+    acao = botao(l.rotulo, false);
+  }
+  return `<div class="item linha-instalacao"><div><strong>${esc(l.nome)}</strong> ${selo}${l.sub ? `<small>${esc(l.sub)}</small>` : ""}${detalhe}</div>
+    <div class="lado">${acao}${l.extra || ""}</div></div>`;
+}
+// o clique marca "Começando…" na hora; se a Fornalha recusar, o motivo fica na linha (não só num aviso que some)
+async function acaoDaLinha(id, fazer) {
+  naLinha[id] = { comecou: Date.now() };
+  carregar("maquina");
+  try { await fazer(); } catch (err) { naLinha[id] = { erro: err.message }; }
+  carregar("maquina");
+}
+function vigiarMaquina() {
+  clearTimeout(vigiaMaquina);
+  const ocupado = document.querySelector("#est-maquina .linha-instalacao .selo.cobre");
+  if (ocupado) vigiaMaquina = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 2500);
+}
 async function pintarMaquina() {
   const [det, niveis] = await Promise.all([ferramenta("detect_gpu"), ferramenta("list_quality_levels")]);
   const s = det.sugestao, a = s.aceleradores;
@@ -668,25 +957,47 @@ async function pintarMaquina() {
     ${(s.avisos || []).map((x) => `<p class="nota">${esc(x)}</p>`).join("")}`);
   const prog = (estado && estado.programas) || {};
   const baixando = (estado && estado.downloads_de_programas) || {};
-  pinta($("programas"), ["blender", "godot", "erethea"].map((id) => {
+  // cada programa: a Fornalha baixa a versão testada (soma conferida); a Erethea, pelo instalador público (Windows)
+  const linhasProg = ["blender", "erethea", "godot"].map((id) => {
     const p = prog[id] || {}, d = baixando[id];
-    const situacao = d && d.baixando ? `Baixando ${d.versao}… ${d.mb ? d.mb + " MB" : ""}`
-      : p.achado ? p.caminho : d && d.ultima && d.ultima.includes("ERRO") ? d.ultima : "Não encontrado";
-    // Blender e Godot: a Fornalha baixa a versão testada (soma conferida); a Erethea é do criador
-    const baixar = p.achado || (d && d.baixando) ? ""
-      : d ? `<button class="botao" data-baixar-programa="${id}">Baixar ${esc(d.versao)} (${esc(d.tamanho)})</button>`
-      : `<a href="#" data-link="${esc(p.pagina || "")}">Baixar</a>`;
-    return `<div class="item"><div><strong>${esc(p.nome || id)}${p.achado && p.versao ? " " + esc(p.versao) : ""}</strong><small class="mono">${esc(situacao)}</small></div>
-      <div class="lado">${baixar}<button class="botao" data-programa="${id}">Escolher</button></div></div>`;
-  }).join(""));
-  clearTimeout(vigiaProgramas);
-  if (Object.values(baixando).some((d) => d.baixando)) vigiaProgramas = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 3000);
+    const erro = d && !d.baixando && !p.achado && d.ultima && d.ultima.includes("ERRO") ? d.ultima.split("ERRO:").pop().trim() : "";
+    return linhaInstalavel({
+      id: "prog-" + id, nome: p.nome || id, pronto: !!p.achado,
+      detalhePronto: `${p.versao ? p.versao + " — " : ""}${p.caminho || ""}`,
+      acaoPronto: `<button class="botao discreto" data-programa="${id}">Escolher outro</button>`,
+      trabalhando: !!(d && d.baixando), andamento: d && d.baixando ? { baixado: (d.mb || 0) * 1048576, total: tamanhoEmBytes(d.tamanho) } : null,
+      ultima: d && d.baixando ? d.ultima : "", erro,
+      sub: id === "godot" ? "Reserva: a Erethea é a engine de todo projeto." : id === "erethea" ? "A engine do jogo (principal)." : "Gera os personagens, as roupas e os itens.",
+      rotulo: d ? `Baixar ${d.versao} (${d.tamanho})` : "Baixar",
+      botao: d ? `data-baixar-programa="${id}"` : `data-link="${esc(p.pagina || "")}"`,
+      extra: p.achado ? "" : `<button class="botao discreto" data-programa="${id}">Já tenho: escolher</button>`,
+    });
+  });
+  const py = (estado && estado.python) || {};
+  linhasProg.push(linhaInstalavel({
+    id: "python", nome: "Python 3.10+", pronto: !!py.sistema, detalhePronto: py.sistema || "",
+    trabalhando: !!py.instalando, rotuloTrabalhando: "Instalando pelo winget…", ultima: py.instalando ? py.ultima : "",
+    erro: !py.instalando && !py.sistema && py.ultima && py.ultima.includes("ERRO") ? py.ultima : "",
+    sub: "Para instalar o 3D pela IA e o motor de imagem na placa NVIDIA. (Os pacotes usam o Python que vem no Blender.)",
+    rotulo: py.pode_instalar ? "Instalar o Python 3.12" : "Baixar no python.org",
+    botao: py.pode_instalar ? "data-instalar-python" : `data-link="https://www.python.org/downloads/"`,
+  }));
+  pinta($("programas"), linhasProg.join(""));
   pintarModelosDePlaca(a.cuda);
   pintarComfyUI();
   pintarApis();
   pintarPacotes();
+  vigiarMaquina();
   $("nivel-maquina").value = (info && info.nivel_da_maquina) || "auto";
   const emUso = niveis.nivel_em_uso;
+  // cada nível explicado, o recomendado desta máquina marcado e o que está em uso
+  const rec = niveis.recomendado || {};
+  pinta($("recomendado-nivel"), rec.nivel ? `<div class="item recomendado"><div><strong>Recomendado para esta máquina: ${esc(NOME_NIVEL[rec.nivel])}</strong><small>${esc(rec.motivo || "")}</small></div>
+    <div class="lado">${rec.nivel === emUso ? `<span class="selo venda">Em uso</span>` : `<button class="botao quente" data-usar-nivel="${esc(rec.nivel)}">Usar o recomendado</button>`}</div></div>` : "");
+  pinta($("niveis-cartoes"), (niveis.niveis || []).map((n) => `<div class="nivel-cartao ${n.id === emUso ? "em-uso" : ""}">
+    <strong>${esc(n.nome)}${n.id === rec.nivel ? ` <span class="selo cobre">recomendado</span>` : ""}${n.id === emUso ? ` <span class="selo venda">em uso</span>` : ""}</strong>
+    <small>Placa de referência: ${esc(n.faixa)} (${esc(n.placas_exemplo)})</small><p>${esc(n.explicacao)}</p>
+    ${n.id === emUso ? "" : `<button class="botao" data-usar-nivel="${esc(n.id)}">Usar ${esc(n.nome)}</button>`}</div>`).join(""));
   const cab = `<thead><tr><th>Função</th>${niveis.tabela.map((l) => `<th class="${l.nivel === emUso ? "em-uso" : ""}">${esc(l.nome)}<small>${esc(l.faixa)}</small></th>`).join("")}</tr></thead>`;
   const linhas = niveis.funcoes.map((f) => `<tr><th>${esc(f.nome)}</th>${niveis.tabela.map((l) => {
     const e = l.funcoes.find((x) => x.funcao === f.id), cls = l.nivel === emUso ? "em-uso" : "";
@@ -696,70 +1007,87 @@ async function pintarMaquina() {
   }).join("")}</tr>`).join("");
   pinta($("tabela-niveis"), cab + "<tbody>" + linhas + "</tbody>");
 }
-let vigiaPacotes = null;
 function pintarPacotes() {
   const lista = (estado && estado.pacotes) || [];
-  pinta($("pacotes"), lista.map((p) => {
-    const situacao = p.baixando ? "Baixando…" : p.instalado ? "Instalado" : `Não baixado (${p.tamanho})`;
-    const ultima = p.log && p.log.length ? p.log[p.log.length - 1] : "";
-    return `<div class="item"><div><strong>${esc(p.nome)}</strong><small>${esc(situacao)}</small>${p.baixando && ultima ? `<small class="mono">${esc(ultima)}</small>` : ""}</div>
-      <div class="lado">${p.baixando ? "" : `<button class="botao${p.instalado ? "" : " quente"}" data-pacote="${esc(p.id)}">${p.instalado ? "Baixar de novo" : "Baixar"}</button>`}</div></div>`;
-  }).join(""));
-  clearTimeout(vigiaPacotes);
-  if (lista.some((p) => p.baixando)) vigiaPacotes = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 4000);
+  const py = (estado && estado.python) || {};
+  const blender = ((estado && estado.programas) || {}).blender || {};
+  // os pacotes usam o Python do Blender (ou o do sistema): sem nenhum dos dois, o botão espera
+  const falta = py.para_pacotes === false ? "Baixe o Blender primeiro (em Programas, acima): o Python que vem nele baixa os pacotes." : "";
+  pinta($("pacotes"), lista.map((p) => linhaInstalavel({
+    id: "pac-" + p.id, nome: p.nome, pronto: p.instalado, trabalhando: p.baixando,
+    andamento: p.andamento, ultima: p.baixando && p.log && p.log.length ? p.log[p.log.length - 1] : "", erro: p.erro || "",
+    falta, faltaAcao: falta && !blender.achado ? `<button class="botao quente" data-ir-programas>Ir para Programas</button>` : "",
+    rotulo: `Baixar (${p.tamanho})`, botao: `data-pacote="${esc(p.id)}"`,
+  })).join(""));
 }
 $("pacotes").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-ir-programas]")) { $("programas").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   const b = e.target.closest("[data-pacote]");
   if (!b) return;
-  b.disabled = true;
-  try { await api("POST", "/janela/pacote", { id: b.dataset.pacote }); mensagem("Download começou."); } catch (err) { mensagem(err.message, "erro"); }
-  carregar("maquina");
+  acaoDaLinha("pac-" + b.dataset.pacote, () => api("POST", "/janela/pacote", { id: b.dataset.pacote }));
 });
-let vigiaModelos = null;
 function pintarModelosDePlaca(cuda) {
   const lista = (estado && estado.modelos_de_placa) || [];
   const aceitas = (info && info.estudio && info.estudio.licencas_aceitas) || [];
+  const py = (estado && estado.python) || {};
   pinta($("modelos-placa"), lista.map((m) => {
-    const falta = !cuda ? "Precisa de placa NVIDIA (CUDA)." : m.aceite && !aceitas.includes(m.aceite) ? "Aceite a licença da Tencent em Licenças antes de instalar." : "";
-    const situacao = m.instalando ? "Instalando…" : m.verificado ? (m.sem.includes("nvdiffrast") ? "Pronto e verificado sem o nvdiffrast" : "Pronto e verificado") : m.instalado ? "Instalado, falta verificar" : "Não instalado";
+    const semLicenca = m.aceite && !aceitas.includes(m.aceite);
+    const semPlaca = !cuda && !m.processador_ok;
+    const falta = semPlaca ? "Precisa de placa NVIDIA (CUDA)." : semLicenca ? "Aceite a licença do modelo em Licenças antes de instalar."
+      : !py.sistema ? "Precisa do Python 3.10+ (em Programas, acima)." : "";
     const ultima = m.log && m.log.length ? m.log[m.log.length - 1] : "";
-    const botoes = m.instalando ? "" : m.instalado
-      ? `<button class="botao" data-modelo="${esc(m.id)}" data-acao="verificar">Verificar</button>`
-      : `<button class="botao" data-modelo="${esc(m.id)}" data-acao="instalar" ${falta ? "disabled" : ""}>Instalar</button>`;
-    return `<div class="item"><div><strong>${esc(m.nome)}</strong><small>${esc(falta || situacao)}</small>${ultima && (m.instalando || !m.instalado) ? `<small class="mono">${esc(ultima)}</small>` : ""}</div><div class="lado">${botoes}</div></div>`;
+    return linhaInstalavel({
+      id: "mod-" + m.id, nome: m.nome, pronto: m.instalado, trabalhando: m.instalando, ultima: m.instalando ? ultima : "",
+      erro: !m.instalando && !m.instalado && ultima.includes("ERRO") ? ultima : "",
+      detalhePronto: m.verificado ? (m.sem.includes("nvdiffrast") ? "Verificado (sem o nvdiffrast)" : "Verificado com uma geração de teste") : "Falta verificar com uma geração de teste",
+      acaoPronto: m.verificado ? "" : `<button class="botao" data-modelo="${esc(m.id)}" data-acao="verificar">Verificar</button>`,
+      falta, faltaAcao: semLicenca && !semPlaca ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
+      rotulo: !cuda && m.processador_ok ? "Instalar (no processador, devagar)" : "Instalar", botao: `data-modelo="${esc(m.id)}" data-acao="instalar"`, rotuloTrabalhando: "Instalando…",
+    });
   }).join(""));
-  clearTimeout(vigiaModelos);
-  if (lista.some((m) => m.instalando)) vigiaModelos = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 5000);
 }
-let vigiaComfy = null;
 function pintarComfyUI() {
   const c = (estado && estado.comfyui) || {};
   const e = c.estado || {};
   const inst = c.instalacao || {};
   const cam = c.caminho || {};
+  const py = (estado && estado.python) || {};
+  const aceitas = (info && info.estudio && info.estudio.licencas_aceitas) || [];
   const placas = (e.dispositivos || []).map((d) => d.nome).filter(Boolean).join(", ");
   const vk = c.vulkan;
   const placaVk = vk ? (vk.dispositivos || []).map((d) => d.split("\t")[1] || d).join(", ") : "";
-  const situacao = e.conectado ? `Aberto${e.versao ? " (" + e.versao + ")" : ""}${placas ? " — " + placas : ""}`
-    : inst.instalando ? "Instalando…"
-    : vk ? `Motor Vulkan pronto (stable-diffusion.cpp)${placaVk ? " — " + placaVk : ""}`
-    : inst.instalado ? "Instalado (fechado)" : "Não instalado";
+  const pronto = !!(inst.instalado || vk);
+  const comoEsta = e.conectado ? `Aberto${e.versao ? " (" + e.versao + ")" : ""}${placas ? " — " + placas : ""}`
+    : vk ? `Motor Vulkan (stable-diffusion.cpp)${placaVk ? " — " + placaVk : ""}` : "Instalado (fechado: abre sozinho quando precisa)";
   const modelo = c.modelo_de_imagem ? `Imagem: ${c.modelo_de_imagem.id}`
-    : vk ? `Imagem: ${vk.id_do_modelo} (roda na hora de gerar, não fica aberto)`
-    : e.conectado ? "Sem modelo de imagem de licença comercial instalado" : "";
-  const ultima = inst.log && inst.log.length ? inst.log[inst.log.length - 1] : "";
-  const tem3d = !!(inst.instalacao && (inst.instalacao.modelos || []).some((m) => m.includes("trellis_2")));
-  const botoes = inst.instalando ? "" : (!inst.instalado
-    ? `<button class="botao" data-comfy="instalar">Instalar</button>`
-    : e.conectado || vk ? "" : `<button class="botao" data-comfy="abrir">Abrir</button>`)
-    + (tem3d ? "" : ` <button class="botao" data-comfy="instalar_3d" title="TRELLIS.2 + DINOv3, ~8,5 GB; precisa do aceite da licença do DINOv3 em Licenças">Instalar o 3D pela IA</button>`);
-  pinta($("comfyui"), `<div class="item"><div><strong>${esc(situacao)}</strong>`
-    + `<small>${esc(cam.backend ? "Caminho nesta máquina: " + cam.backend + " — " + (cam.motivo || "") : "")}</small>`
-    + (modelo ? `<small>${esc(modelo)}</small>` : "")
-    + (ultima && (inst.instalando || !inst.instalado) ? `<small class="mono">${esc(ultima)}</small>` : "")
-    + `</div><div class="lado">${botoes}</div></div>`);
-  clearTimeout(vigiaComfy);
-  if (inst.instalando) vigiaComfy = setTimeout(() => { if (!$("est-maquina").hidden) carregar("maquina"); }, 5000);
+    : vk ? `Imagem: ${vk.id_do_modelo} (roda na hora de gerar, não fica aberto)` : "";
+  // o motor Vulkan usa o Python do Blender; o ComfyUI cria um ambiente e precisa do Python do sistema
+  const semPython = cam.backend === "vulkan" ? py.para_pacotes === false : !py.sistema;
+  const linhas = [linhaInstalavel({
+    id: "motor", nome: "Motor de imagem", pronto, trabalhando: !!inst.instalando, andamento: inst.andamento,
+    ultima: inst.instalando && inst.log && inst.log.length ? inst.log[inst.log.length - 1] : "", erro: inst.erro || "",
+    sub: cam.backend ? `Nesta máquina: ${cam.backend} — ${cam.motivo || ""}` : "",
+    detalhePronto: [comoEsta, modelo].filter(Boolean).join(" · "),
+    acaoPronto: e.conectado || vk ? "" : `<button class="botao" data-comfy="abrir">Abrir</button>`,
+    falta: semPython ? (cam.backend === "vulkan" ? "Baixe o Blender primeiro (em Programas): o Python dele instala o motor." : "Precisa do Python 3.10+ (em Programas, acima).") : "",
+    rotulo: "Instalar o motor de imagem", botao: `data-comfy="instalar"`, rotuloTrabalhando: "Instalando…",
+  })];
+  // 3D pela IA: na placa NVIDIA/ROCm junto do motor; nas outras (RX 580), num ComfyUI à parte, no processador
+  const t3 = c.tres_d_no_processador;
+  const tem3d = t3 ? !!t3.instalado : !!(inst.instalacao && (inst.instalacao.modelos || []).some((m) => m.includes("trellis_2")));
+  const semDino = !aceitas.includes("meta-dinov3");
+  const falta3d = semDino ? "Aceite a licença do DINOv3 em Licenças (é o modelo que entende a imagem para fazer a malha)."
+    : !py.sistema ? "Precisa do Python 3.10+ (em Programas, acima)." : !pronto && !t3 ? "Instale o motor de imagem primeiro." : "";
+  linhas.push(linhaInstalavel({
+    id: "tresd", nome: "3D pela IA" + (t3 ? " (no processador)" : ""), pronto: tem3d,
+    trabalhando: t3 ? !!t3.instalando : false, andamento: t3 ? t3.andamento : null,
+    ultima: t3 && t3.instalando && t3.log && t3.log.length ? t3.log[t3.log.length - 1] : "", erro: t3 ? t3.erro || "" : "",
+    sub: t3 ? "Esta placa não roda o TRELLIS.2 (sem CUDA nem ROCm): ele roda no processador, ao lado do motor de imagem. Um item leva de 1 a 9 horas, conforme o tamanho; peça à noite. A qualidade é a mesma da placa, só demora." : "TRELLIS.2 + DINOv3, ~8,5 GB.",
+    detalhePronto: "A imagem vira malha com textura", falta: falta3d,
+    faltaAcao: semDino ? `<button class="botao" data-ir="licencas">Ir para Licenças</button>` : "",
+    rotulo: "Instalar o 3D pela IA (~8,5 GB)", botao: `data-comfy="instalar_3d"`, rotuloTrabalhando: "Instalando…",
+  }));
+  pinta($("comfyui"), linhas.join(""));
 }
 function pintarApis() {
   const lista = (estado && estado.apis_3d) || [];
@@ -785,30 +1113,36 @@ $("apis").addEventListener("change", async (e) => {
 $("comfyui").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-comfy]");
   if (!b) return;
-  b.disabled = true;
-  try {
-    if (b.dataset.comfy === "instalar") {
-      await api("POST", "/janela/comfyui", { acao: "instalar" });
-      mensagem("Instalação do motor de imagem começou (alguns GB). Dá para continuar usando a Fornalha.");
-    } else if (b.dataset.comfy === "instalar_3d") {
-      await api("POST", "/janela/comfyui", { acao: "instalar_3d" });
-      mensagem("Instalação do 3D pela IA começou (~8,5 GB). Depois, o Personagem sai da IA: imagem → malha → esqueleto.");
-    } else {
-      mensagem("Abrindo o ComfyUI…");
-      await api("POST", "/janela/comfyui", { acao: "abrir" });
-      mensagem("ComfyUI aberto.");
-    }
-  } catch (err) { mensagem(err.message, "erro"); }
-  carregar("maquina");
+  const acao = b.dataset.comfy;
+  if (acao === "abrir") {
+    b.disabled = true; b.textContent = "Abrindo…";
+    try { await api("POST", "/janela/comfyui", { acao }); } catch (err) { naLinha.motor = { erro: err.message }; }
+    return carregar("maquina");
+  }
+  acaoDaLinha(acao === "instalar" ? "motor" : "tresd", () => api("POST", "/janela/comfyui", { acao }));
 });
 $("bruto-rodar").addEventListener("click", async (e) => {
   const b = e.target;
   const nivel = $("bruto-nivel").value;
+  const rapido = $("bruto-modo").value === "rapido";
   b.disabled = true;
-  $("bruto-situacao").textContent = "Rodando… (vários minutos; dá para continuar usando a Fornalha)";
   pinta($("bruto-resultado"), "");
   try {
-    const r = await ferramenta("run_brute_test", { nivel });
+    const est = await ferramenta("run_brute_test", { nivel, rapido, so_estimar: true });
+    const tempo = est.minutos >= 90 ? `${(est.minutos / 60).toFixed(1).replace(".", ",")} h` : `${Math.max(1, Math.round(est.minutos))} min`;
+    if (!confirm(`O Teste Bruto deve levar cerca de ${tempo} nesta máquina (${est.como}). Começar agora?`)) {
+      $("bruto-situacao").textContent = `Não comecei. Estimativa: cerca de ${tempo} (${est.como}).`;
+      b.disabled = false;
+      return;
+    }
+    const comeco = Date.now();
+    $("bruto-situacao").textContent = `Rodando… estimativa de ${tempo}; dá para continuar usando a Fornalha.`;
+    const relogio = setInterval(() => {
+      const min = Math.round((Date.now() - comeco) / 60000);
+      $("bruto-situacao").textContent = `Rodando há ${min} min (estimativa de ${tempo}); dá para continuar usando a Fornalha.`;
+    }, 30000);
+    let r;
+    try { r = await ferramenta("run_brute_test", { nivel, rapido }); } finally { clearInterval(relogio); }
     const linhas = (r.casos || []).map((c) => `<div class="item"><div><strong>${c.passou ? "✓" : "✗"} ${esc(c.titulo)}</strong>`
       + `<small>${Math.round(c.segundos)} s${c.erro ? " — " + esc(c.erro) : ""}</small>`
       + (c.passou ? "" : `<small class="mono">${esc((c.verificacoes || []).filter((v) => !v.ok).map((v) => v.nome + ": " + v.detalhe).join(" | "))}</small>`)
@@ -823,36 +1157,28 @@ $("bruto-rodar").addEventListener("click", async (e) => {
 $("modelos-placa").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-modelo]");
   if (!b) return;
-  b.disabled = true;
-  try {
-    if (b.dataset.acao === "instalar") {
-      await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "instalar" });
-      mensagem("Instalação começou. São vários GB; dá para continuar usando a Fornalha.");
-    } else {
-      mensagem("Verificando com uma geração de teste…");
-      await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "verificar" });
-      mensagem("Modelo verificado.");
-    }
-  } catch (err) { mensagem(err.message, "erro"); }
+  if (b.dataset.acao === "instalar") return acaoDaLinha("mod-" + b.dataset.modelo, () => api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "instalar" }));
+  // verificar roda uma geração de teste (alguns minutos): o botão diz que está verificando
+  b.disabled = true; b.textContent = "Verificando (geração de teste)…";
+  try { await api("POST", "/janela/modelo-de-placa", { id: b.dataset.modelo, acao: "verificar" }); }
+  catch (err) { naLinha["mod-" + b.dataset.modelo] = { erro: err.message }; }
   carregar("maquina");
 });
 $("programas").addEventListener("click", async (e) => {
   const bx = e.target.closest("[data-baixar-programa]");
-  if (bx) {
-    bx.disabled = true;
-    try {
-      await api("POST", "/janela/programa", { id: bx.dataset.baixarPrograma });
-      mensagem("Download começou. Dá para continuar usando a Fornalha.");
-    } catch (err) { mensagem(err.message, "erro"); }
-    carregar("maquina");
-    return;
-  }
+  if (bx) return acaoDaLinha("prog-" + bx.dataset.baixarPrograma, () => api("POST", "/janela/programa", { id: bx.dataset.baixarPrograma }));
+  if (e.target.closest("[data-instalar-python]")) return acaoDaLinha("python", () => api("POST", "/janela/python", {}));
   const b = e.target.closest("[data-programa]");
   if (!b) return;
   const caminho = await escolherArquivo(`Executável do ${b.dataset.programa}`);
   if (!caminho) return;
   try { await api("POST", "/janela/ajustes", { programa: { nome: b.dataset.programa, caminho } }); mensagem("Programa salvo."); carregar("maquina"); }
   catch (err) { mensagem(err.message, "erro"); }
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-usar-nivel]");
+  if (!b) return;
+  try { await api("POST", "/janela/ajustes", { nivel: b.dataset.usarNivel }); mensagem(`Esta máquina agora usa o nível ${NOME_NIVEL[b.dataset.usarNivel]}.`); carregar("maquina"); } catch (err) { mensagem(err.message, "erro"); }
 });
 $("nivel-maquina").addEventListener("change", async (e) => {
   try { await api("POST", "/janela/ajustes", { nivel: e.target.value }); mensagem("Nível desta máquina salvo."); carregar("maquina"); } catch (err) { mensagem(err.message, "erro"); }
@@ -869,18 +1195,95 @@ async function pintarAgentes() {
     ["API local", "Para scripts: lista as ferramentas; chame com POST /fornalha/ferramentas/{nome}.", mcp.replace("/mcp", "/fornalha/ferramentas")],
   ];
   pinta($("comandos"), blocos.map(([t, s, cmd]) => `<div class="comando"><div class="item"><div><strong>${esc(t)}</strong><small>${esc(s)}</small></div><button class="botao" data-copiar="${esc(cmd)}">Copiar</button></div><pre>${esc(cmd)}</pre></div>`).join(""));
+  pintarCerebros();
+  pintarPedidoIa(await api("GET", "/janela/pedir-ia").catch(() => null));
   const lista = await api("GET", "/fornalha/ferramentas").catch(() => ({ ferramentas: [] }));
   pinta($("ferramentas"), lista.ferramentas.map((f) => `<div class="item"><div><strong class="mono">${esc(f.nome)}</strong><small>${esc(f.titulo)}</small></div></div>`).join(""));
 }
 
+// cérebro por API (Claude, Gemini): a chave e o ligar só pela janela; um por vez
+function pintarCerebros() {
+  const lista = (estado && estado.cerebro_api) || [];
+  pinta($("cerebros"), lista.map((c) => {
+    const ids = [...c.modelos.map((m) => m.id), ...(c.da_api || []).filter((id) => !c.modelos.some((m) => m.id === id))];
+    if (!ids.includes(c.modelo)) ids.push(c.modelo);
+    const nome = (id) => { const m = c.modelos.find((x) => x.id === id); return m ? m.nome : id; };
+    const opcoes = ids.map((id) => `<option value="${esc(id)}" ${id === c.modelo ? "selected" : ""}>${esc(nome(id))}</option>`).join("");
+    return `<div class="item"><div><strong>${esc(c.nome)}${c.ligada ? " — ligado" : ""}</strong>
+      <small>${esc(c.preco)}</small><small>${esc(c.termos)} <a href="#" data-link="${esc(c.url_termos)}">Termos</a> · <a href="#" data-link="${esc(c.url_precos)}">Preços</a> · <a href="#" data-link="${esc(c.url_chave)}">Onde pegar a chave</a></small>
+      <span style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><select data-cerebro-modelo="${esc(c.id)}" style="flex:1;min-width:160px">${opcoes}</select>
+      <button class="botao" data-cerebro-lista="${esc(c.id)}" ${c.tem_chave ? "" : "disabled"} title="Pergunta à API quais modelos a sua chave enxerga">Atualizar lista</button></span>
+      <span style="display:flex;gap:8px;margin-top:6px"><input type="password" id="chave-cerebro-${esc(c.id)}" placeholder="${c.tem_chave ? "chave guardada" : "cole a chave aqui"}" autocomplete="off" style="flex:1;min-width:0">
+      <button class="botao" data-cerebro-chave="${esc(c.id)}">Salvar chave</button></span></div>
+      <div class="lado"><label class="chave"><input type="checkbox" data-cerebro-ligar="${esc(c.id)}" ${c.ligada ? "checked" : ""} ${c.tem_chave ? "" : "disabled"}><span>Ligado</span></label></div></div>`;
+  }).join(""));
+}
+$("cerebros").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cerebro-chave],[data-cerebro-lista]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.cerebroChave) {
+      const id = b.dataset.cerebroChave, campo = $("chave-cerebro-" + id);
+      await api("POST", "/janela/cerebro", { provedor: id, chave: campo.value }); campo.value = "";
+      mensagem("Chave guardada neste computador.");
+    } else {
+      await api("POST", "/janela/cerebro", { provedor: b.dataset.cerebroLista, atualizar_lista: true });
+      mensagem("Lista de modelos atualizada pela API.");
+    }
+  } catch (err) { mensagem(err.message, "erro"); }
+  carregar("agentes");
+});
+$("cerebros").addEventListener("change", async (e) => {
+  const sel = e.target.closest("[data-cerebro-modelo]"), lig = e.target.closest("[data-cerebro-ligar]");
+  try {
+    if (sel) { await api("POST", "/janela/cerebro", { provedor: sel.dataset.cerebroModelo, modelo: sel.value }); mensagem("Modelo escolhido."); }
+    else if (lig) { await api("POST", "/janela/cerebro", { provedor: lig.dataset.cerebroLigar, ligada: lig.checked }); mensagem(lig.checked ? "Cérebro por API ligado (o outro foi desligado)." : "Cérebro por API desligado."); }
+    else return;
+  } catch (err) { mensagem(err.message, "erro"); if (lig) lig.checked = !lig.checked; }
+  carregar("agentes");
+});
+let vigiaIa = null;
+const ROTULO_IA = { texto: "IA", ferramenta: "chamou", resultado: "resultado", erro: "erro", aviso: "aviso" };
+function pintarPedidoIa(e) {
+  if (!e) return;
+  const g = e.gasto || {};
+  const dinheiro = (v, casas) => Number(v || 0).toFixed(casas).replace(".", ",");
+  const gasto = g.com_preco ? `US$ ${dinheiro(g.usd, 4)} de US$ ${dinheiro(e.teto_usd, 2)}` : `${(g.entrada || 0) + (g.saida || 0)} tokens (modelo fora da tabela de preços)`;
+  $("ia-situacao").textContent = e.rodando ? `Trabalhando (${e.modelo})… gasto até agora: ${gasto}`
+    : e.pedido ? `Último pedido (${e.modelo}): ${e.erro ? "parou com erro" : "terminou"}. Gasto: ${gasto}.` : "";
+  $("ia-pedir").hidden = !!e.rodando; $("ia-parar").hidden = !e.rodando;
+  const passos = (e.passos || []).slice(-60);
+  pinta($("ia-passos"), (e.resposta && !e.rodando ? `<div class="item"><div><strong>Resposta</strong><small style="white-space:pre-wrap">${esc(e.resposta)}</small></div></div>` : "")
+    + passos.slice().reverse().map((p) => `<div class="item"><div><strong>${esc(ROTULO_IA[p.tipo] || p.tipo)}</strong><small class="${p.tipo === "texto" ? "" : "mono"}" style="white-space:pre-wrap">${esc(p.texto)}</small></div></div>`).join(""));
+  clearTimeout(vigiaIa);
+  if (e.rodando) vigiaIa = setTimeout(async () => { if (!$("est-agentes").hidden) pintarPedidoIa(await api("GET", "/janela/pedir-ia").catch(() => null)); }, 1500);
+}
+$("ia-pedir").addEventListener("click", async () => {
+  try { pintarPedidoIa(await api("POST", "/janela/pedir-ia", { pedido: $("ia-pedido").value, teto_usd: Number($("ia-teto").value) })); }
+  catch (err) { mensagem(err.message, "erro"); }
+});
+$("ia-parar").addEventListener("click", async () => {
+  try { pintarPedidoIa(await api("POST", "/janela/pedir-ia", { parar: true })); } catch (err) { mensagem(err.message, "erro"); }
+});
+
 // ---------- Ajustes ----------
+function temaAtual() { try { return localStorage.getItem("fornalha.tema") || "auto"; } catch (_) { return "auto"; } }
+$("tema").addEventListener("change", (e) => {
+  const t = e.target.value;
+  try { localStorage.setItem("fornalha.tema", t); } catch (_) { /* sem armazenamento: vale só agora */ }
+  if (t === "auto") delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
+});
 function pintarAjustes() {
+  $("tema").value = temaAtual();
   if (!info) { $("versao").textContent = "Fora do aplicativo (modo navegador)."; return; }
   $("estilo-janela").value = info.estilo_janela || "auto";
   $("ajuste-pasta").textContent = info.pasta_projetos;
   const n = info.noite || { inicio_hora: 23, fim_hora: 7 };
   $("noite-inicio").value = n.inicio_hora; $("noite-fim").value = n.fim_hora;
-  $("versao").textContent = `Fornalha ${info.versao} · ${info.exe}`;
+  $("processador").value = info.processador || "inteiro";
+  $("versao").textContent = `Fornalha ${info.versao} · ${textoDaCompilacao()} · ${info.exe}`;
+  pintarAcesso(info.acesso); carregarAcesso();
 }
 $("estilo-janela").addEventListener("change", async (e) => {
   try { await api("POST", "/janela/ajustes", { estilo_janela: e.target.value }); if (window.montarBotoesJanela) window.montarBotoesJanela(e.target.value); } catch (err) { mensagem(err.message, "erro"); }
@@ -890,13 +1293,70 @@ for (const id of ["noite-inicio", "noite-fim"]) $(id).addEventListener("change",
   const fim_hora = Math.min(23, Math.max(0, parseInt($("noite-fim").value || "7", 10)));
   try { await api("POST", "/janela/ajustes", { noite: { inicio_hora, fim_hora } }); info.noite = { inicio_hora, fim_hora }; mensagem("Horário da noite salvo."); } catch (err) { mensagem(err.message, "erro"); }
 });
+$("processador").addEventListener("change", async (e) => {
+  try { await api("POST", "/janela/ajustes", { processador: e.target.value }); info.processador = e.target.value; mensagem(e.target.value === "metade" ? "O trabalho pesado vai usar metade dos núcleos." : "O trabalho pesado vai usar o processador inteiro (em prioridade baixa)."); } catch (err) { mensagem(err.message, "erro"); }
+});
 $("ajuste-escolher-pasta").addEventListener("click", async () => {
   const p = await escolherPasta("Pasta dos projetos novos");
   if (!p) return;
   try { await api("POST", "/janela/ajustes", { pasta_projetos: p }); $("novo-pasta").value = p; pintarAjustes(); mensagem("Pasta salva."); } catch (err) { mensagem(err.message, "erro"); }
 });
 $("abrir-registros").addEventListener("click", () => abrirPasta("registros"));
+$("abrir-licencas-terceiros").addEventListener("click", () => { const q = $("licencas-terceiros-quadro"); if (!q.src) q.src = "licencas-de-terceiros.html"; $("licencas-terceiros").showModal(); });
+$("licencas-terceiros-fechar").addEventListener("click", () => $("licencas-terceiros").close());
+
+// ---------- Acesso: versão de teste, chave, atualização e apoio (Fase 5) ----------
+// a Fornalha não fala com o site: os botões só abrem o navegador
+function abrirLink(url) { tauri ? tauri.invoke("abrir_link", { url }).catch((x) => mensagem(String(x), "erro")) : window.open(url); }
+let acesso = null;
+function pintarAcesso(a) {
+  acesso = a || acesso;
+  if (!acesso) return;
+  const t = $("acesso-texto");
+  if (acesso.estado === "ativada") {
+    t.textContent = `Ativada ✓ — compra ${acesso.compra || ""}${acesso.email ? " · " + acesso.email : ""}${acesso.data_da_compra ? " · " + acesso.data_da_compra : ""}. Acesso antecipado: as atualizações novas estão incluídas.`;
+    $("acesso-comprar").hidden = true;
+    $("acesso-ativar").textContent = "Trocar a chave";
+  } else if (acesso.estado === "teste") {
+    t.textContent = `Versão de teste: ${acesso.dias_restantes === 1 ? "falta 1 dia" : "faltam " + acesso.dias_restantes + " dias"} de ${acesso.dias_de_teste}, com tudo liberado. Depois, as ferramentas que geram pedem a chave.`;
+    $("acesso-comprar").hidden = false;
+  } else {
+    t.textContent = "A versão de teste acabou. Compre ou cole a sua chave abaixo para continuar gerando; seus projetos continuam abertos.";
+    $("acesso-comprar").hidden = false;
+  }
+  if (!acesso.chave_publica_embutida && acesso.estado !== "ativada") t.textContent += " (Esta compilação não tem a chave pública da loja: a ativação só funciona no instalador do site.)";
+}
+function mostrarFimDoTeste(texto) {
+  $("acesso-fim-texto").textContent = texto;
+  if (!$("acesso-fim").open) $("acesso-fim").showModal();
+}
+$("acesso-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.trama-kaiky.workers.dev/#comprar"));
+$("acesso-fim-comprar").addEventListener("click", () => abrirLink((acesso && acesso.comprar) || "https://fornalha3d.trama-kaiky.workers.dev/#comprar"));
+$("acesso-atualizacao").addEventListener("click", () => abrirLink((acesso && acesso.atualizacao) || "https://fornalha3d.trama-kaiky.workers.dev/conta.html"));
+$("acesso-apoiar").addEventListener("click", () => abrirLink((acesso && acesso.apoiar) || "https://fornalha3d.trama-kaiky.workers.dev/#apoiar"));
+$("acesso-fim-fechar").addEventListener("click", () => $("acesso-fim").close());
+$("acesso-fim-ativar").addEventListener("click", () => { $("acesso-fim").close(); irPara("ajustes"); setTimeout(() => $("acesso-chave").focus(), 50); });
+$("acesso-ativar").addEventListener("click", async () => {
+  const chave = $("acesso-chave").value.trim();
+  if (!chave) { mensagem("Cole a chave (começa com FORNALHA-) e clique em Ativar.", "erro"); return; }
+  const b = $("acesso-ativar"); b.disabled = true; b.textContent = "Conferindo…";
+  try { pintarAcesso(await api("POST", "/janela/acesso", { chave })); $("acesso-chave").value = ""; mensagem("Fornalha 3D ativada. Obrigado pela compra!"); }
+  catch (err) { mensagem(err.message, "erro"); }
+  finally { b.disabled = false; if (!acesso || acesso.estado !== "ativada") b.textContent = "Ativar"; else b.textContent = "Trocar a chave"; }
+});
+async function carregarAcesso() { try { pintarAcesso(await api("GET", "/janela/acesso")); } catch (_) { /* fora do app: sem situação */ } }
 
 // ---------- começo ----------
 irPara("projeto");
 document.addEventListener("visibilitychange", () => { if (!document.hidden) carregar(estacao); });
+// o que muda por fora da janela (a IA pelo MCP, a API, a linha de comando baixando um programa) aparece
+// sozinho: um sinal leve a cada 10 s, só com a janela à vista e sem nada da pessoa em andamento
+let ultimoSinal = null;
+setInterval(async () => {
+  if (document.hidden || document.querySelector("button:disabled[data-trabalhando], .botao:disabled")) return;
+  try {
+    const s = JSON.stringify(await api("GET", "/janela/sinal"));
+    if (ultimoSinal !== null && s !== ultimoSinal) carregar(estacao);
+    ultimoSinal = s;
+  } catch (_) { /* a janela segue; tenta de novo no próximo */ }
+}, 10000);

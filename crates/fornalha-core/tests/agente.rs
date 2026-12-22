@@ -228,6 +228,29 @@ fn plano_do_cerebro_e_conferido_contra_o_esquema() {
 }
 
 #[test]
+fn passo_vazio_do_cerebro_ganha_o_pedido() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut avisos = Vec::new();
+    // o plano que o Gemini fez no teste noturno de 28/11: os dois passos sem argumento nenhum
+    let passos = vec![
+        json!({"ferramenta": "create_character", "argumentos": {}, "motivo": "o ferreiro"}),
+        json!({"ferramenta": "generate_3d", "argumentos": {}, "motivo": "o martelo"}),
+    ];
+    let pedido = "um ferreiro anão com avental de couro e o martelo dele";
+    let s = plano::sanear(passos, pedido, tmp.path(), &mut avisos);
+    assert_eq!(ferramentas(&s), ["create_character", "generate_3d"]);
+    assert_eq!(s[0]["argumentos"]["descricao"], pedido);
+    assert_eq!(s[1]["argumentos"]["pedido"], pedido);
+    assert_eq!(s[1]["argumentos"]["tipo"], "arma", "martelo é arma");
+    assert!(avisos.iter().any(|a| a.contains("create_character") && a.contains("descricao")), "{avisos:?}");
+    // passo com o mínimo fica como veio
+    let mut av = Vec::new();
+    let ok = vec![json!({"ferramenta": "create_character", "argumentos": {"nome": "Borin", "papel": "aliado"}})];
+    let s = plano::sanear(ok, pedido, tmp.path(), &mut av);
+    assert!(s[0]["argumentos"].get("descricao").is_none());
+}
+
+#[test]
 fn o_que_o_cerebro_esqueceu_as_regras_completam() {
     let mut avisos = Vec::new();
     // o plano que o Qwen3 0.6B fez de verdade para "a floresta com dois orcs e a música de combate, e teste"

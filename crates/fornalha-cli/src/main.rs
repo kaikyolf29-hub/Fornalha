@@ -19,9 +19,9 @@ Uso:
   fornalha-cli modelos                     modelos de placa (TRELLIS.2, UniRig, HY-Motion)
   fornalha-cli pacotes                     pacotes de conteúdo (MakeHuman, animações, materiais)
   fornalha-cli baixar-pacote <id>          baixa um pacote de conteúdo CC0 (makehuman, animacoes, materiais)
-  fornalha-cli baixar-programa <id>        baixa o Blender ou a Godot (versão fixa, soma conferida) para a pasta da Fornalha
+  fornalha-cli baixar-programa <id>        baixa o Blender, a Godot ou a Erethea (versão fixa, soma conferida) para a pasta da Fornalha
   fornalha-cli instalar-modelo <id> [--pular-pesos]   instala e verifica um modelo de placa
-  fornalha-cli teste-bruto [--nivel qualidade|maximo|equilibrado|leve] [--casos protagonista,inimigo,zumbi,dragao] [--sem-engine]
+  fornalha-cli teste-bruto [--nivel qualidade|maximo|equilibrado|leve] [--casos protagonista,inimigo,zumbi,dragao] [--sem-engine] [--rapido] [--so-estimar]
                                            suíte de ponta a ponta (protagonista, inimigo armado, dragão, jogo na engine)
   fornalha-cli comfyui [estado|instalar|abrir] [--modelos gguf|inteiro|nenhum] [--backend nvidia|rocm|vulkan|cpu]
                                            motor de imagem local (ComfyUI ou Vulkan) na placa desta máquina
@@ -37,8 +37,27 @@ fn registro_no_stderr() {
     let _ = tracing_subscriber::fmt().with_env_filter(filtro).with_writer(std::io::stderr).with_ansi(false).try_init();
 }
 
-#[tokio::main]
-async fn main() {
+/// Pilha das threads que rodam as ferramentas: o despachante assíncrono delas é grande (no Windows a
+/// thread principal tem só 1 MB e o MCP estourava a pilha ao chamar uma ferramenta).
+const PILHA: usize = 32 * 1024 * 1024;
+
+fn main() {
+    let t = std::thread::Builder::new()
+        .name("fornalha".into())
+        .stack_size(PILHA)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(PILHA)
+                .build()
+                .expect("runtime da Fornalha")
+                .block_on(principal())
+        })
+        .expect("thread da Fornalha");
+    let _ = t.join();
+}
+
+async fn principal() {
     registro_no_stderr();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let paths = Paths::from_env();
@@ -99,7 +118,7 @@ async fn main() {
         Some("baixar-pacote") => {
             use fornalha_core::pacotes::{self, Pacote};
             let Some(p) = args.get(1).and_then(|id| Pacote::de_id(id)) else {
-                eprintln!("Diga qual: makehuman, animacoes ou materiais.");
+                eprintln!("Diga qual: makehuman, animacoes, materiais, accad ou 100style.");
                 std::process::exit(2);
             };
             imprimir(pacotes::baixar_e_esperar(&paths, p).await)
@@ -109,8 +128,9 @@ async fn main() {
             let p = match args.get(1).map(String::as_str) {
                 Some("blender") => Programa::Blender,
                 Some("godot") => Programa::Godot,
+                Some("erethea") => Programa::Erethea,
                 _ => {
-                    eprintln!("Diga qual: blender ou godot.");
+                    eprintln!("Diga qual: blender, godot ou erethea (a Erethea só no Windows).");
                     std::process::exit(2);
                 }
             };
@@ -140,6 +160,8 @@ async fn main() {
                 casos: opcao("--casos").map(|c| c.split(',').map(|x| x.trim().to_string()).collect()),
                 testar_na_engine: Some(!args.iter().any(|a| a == "--sem-engine")),
                 pasta: opcao("--pasta").map(std::path::PathBuf::from),
+                rapido: Some(args.iter().any(|a| a == "--rapido")),
+                so_estimar: Some(args.iter().any(|a| a == "--so-estimar")),
             };
             match fornalha_core::bruto::rodar(&f, a, "linha-de-comando").await {
                 Ok(r) => {
@@ -177,6 +199,12 @@ async fn main() {
             // 3D pela IA: o criador aceitou a licença do DINOv3 para os testes; na janela, pelo aceite
             c.tres_d = args.iter().any(|a| a == "--3d");
             match args.get(1).map(String::as_str) {
+                Some("instalar") if c.tres_d && c.backend == "vulkan" => {
+                    // RX 580 e outras sem CUDA/ROCm: o 3D vai para um ComfyUI no processador, à parte do Vulkan
+                    let c3 = comfyui::caminho_3d_no_processador(&c);
+                    eprintln!("Instalando o 3D pela IA no processador (à parte do motor Vulkan): {}", c3.motivo);
+                    imprimir(comfyui::instalar_3d_no_processador_e_esperar(&paths, &c, f.porta_comfyui()).await)
+                }
                 Some("instalar") => {
                     eprintln!("Instalando o ComfyUI: {} ({}), modelos {}", c.backend, c.motivo, c.modelos);
                     imprimir(comfyui::instalar_e_esperar(&paths, &c, f.porta_comfyui()).await)

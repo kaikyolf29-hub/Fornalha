@@ -84,6 +84,16 @@ async fn crie_um_inimigo_novo_vira_inimigo_testado_na_engine() {
     assert!(raiz.join("Audio/musica/vila.wav").is_file());
     let espada = chamar(&s, &mut sessao, 7, "generate_3d", json!({"tipo": "arma", "modelo": "espada"})).await;
     assert!(raiz.join("Weapons/espada.glb").is_file(), "{espada}");
+    // arma pela referência: a forma montada por peças e o lado a lado junto
+    std::fs::create_dir_all(raiz.join("ai/referencias")).unwrap();
+    comum::referencia_png(&raiz.join("ai/referencias/cutelo.png"), [150, 150, 155], 200, 400);
+    let cutelo = chamar(&s, &mut sessao, 70, "generate_3d", json!({"tipo": "arma", "nome": "cutelo", "referencia": "ai/referencias/cutelo.png",
+        "materiais": {"lamina": {"cor": "#9a9aa0", "tipo": "metal"}, "cabo": {"tipo": "madeira"}},
+        "pecas": [{"tipo": "extrusao", "material": "lamina", "espessura": 0.008, "gume": 0.02, "contorno": [[-0.05, 0.1], [0.05, 0.1], [0.06, 0.6], [-0.05, 0.62]]},
+                  {"tipo": "cilindro", "material": "cabo", "de": [0, 0, -0.1], "para": [0, 0, 0.1], "raio": 0.018}]})).await;
+    assert!(raiz.join("Weapons/cutelo.glb").is_file(), "{cutelo}");
+    assert!(cutelo["comparacao"]["arquivos"]["comparacao"].as_str().is_some_and(|c| std::path::Path::new(c).is_file()), "{cutelo}");
+    assert!(cutelo["comparacao"]["diferenca_de_cor"].is_number(), "{cutelo}");
 
     // "crie um inimigo novo": ficha, 3D, esqueleto, animações, cena na engine e teste
     let inimigo = chamar(
@@ -192,10 +202,47 @@ async fn personagem_realista_com_pacotes_testado_na_engine() {
         assert!(nomes.contains(&n), "falta a animação {n}: {nomes:?}");
     }
     assert!(heroi["estatisticas"]["triangulos"].as_u64().unwrap() > 20000);
+    // o esqueleto do glb é o do contrato com a Erethea (nomes, pais e 5 dedos por mão)
+    let contrato = f.chamar("get_engine_contract", json!({}), "claude-code").await.unwrap();
+    let feito = contrato["conferencia_da_cena"]["personagens_no_disco"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["esqueleto"] == "fornalha-jogo-1")
+        .unwrap_or_else(|| panic!("o herói não tem o esqueleto de jogo: {}", contrato["conferencia_da_cena"]));
+    let glb = fornalha_core::bruto::json_do_glb(&raiz.join(feito["arquivo"].as_str().unwrap())).unwrap();
+    let nos = glb["nodes"].as_array().unwrap();
+    let juntas: Vec<&str> =
+        glb["skins"][0]["joints"].as_array().unwrap().iter().map(|i| nos[i.as_u64().unwrap() as usize]["name"].as_str().unwrap()).collect();
+    for (osso, pai) in fornalha_core::contrato::OSSOS_DO_JOGO {
+        assert!(juntas.contains(&osso), "o glb não tem o osso {osso} do contrato: {juntas:?}");
+        if !pai.is_empty() {
+            let filho = nos.iter().position(|n| n["name"] == osso).unwrap();
+            let o_pai =
+                nos.iter().find(|n| n["children"].as_array().is_some_and(|c| c.iter().any(|x| x.as_u64() == Some(filho as u64)))).unwrap();
+            assert_eq!(o_pai["name"], pai, "pai de {osso}");
+        }
+    }
+    assert!(raiz.join(fornalha_core::contrato::ARQUIVO).is_file());
     // templário: as placas viraram uma malha só (atlas com desgaste)
     let pecas: Vec<&str> = heroi["estatisticas"]["pecas"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
     assert!(pecas.iter().any(|p| p.ends_with("_armadura")), "{pecas:?}");
     assert!(pecas.iter().any(|p| p.ends_with("_sobreveste")), "{pecas:?}");
+    // cena curta com uma fala do herói (WAV de teste com a curva da boca): o run_test toca e a boca mexe
+    let id_heroi = heroi["id"].as_str().unwrap_or("godofredo").to_string();
+    let dub = raiz.join("Audio/dublagem");
+    std::fs::create_dir_all(&dub).unwrap();
+    std::fs::write(dub.join(format!("{id_heroi}_teste.wav")), comum::wav_de_teste(1.0)).unwrap();
+    let curva: Vec<f64> = (0..30).map(|i| ((i as f64) * 0.7).sin().abs()).collect();
+    std::fs::write(dub.join(format!("{id_heroi}_teste.boca.json")), json!({"quadros_por_segundo": 30, "abertura": curva}).to_string())
+        .unwrap();
+    std::fs::create_dir_all(raiz.join("Cutscenes")).unwrap();
+    let cena = json!({"id": "juramento", "linhas": [{"quem": id_heroi, "texto": "Pela ordem.", "audio": format!("res://Audio/dublagem/{id_heroi}_teste.wav"),
+        "segundos": 1.0, "camera": "close", "duracao": 1.3}]});
+    std::fs::write(raiz.join("Cutscenes/juramento.cena.json"), cena.to_string()).unwrap();
+    f.chamar("record_receipt", json!({"arquivo": format!("Audio/dublagem/{id_heroi}_teste.wav"), "modelo": "autoral"}), "claude-code")
+        .await
+        .unwrap();
     let inimigo = f
         .chamar("create_character", json!({"papel": "inimigo", "descricao": "mercenário com espada", "armadura": "leve", "arma": "espada", "testar_na_engine": true, "conceito": false}), "claude-code")
         .await
@@ -207,6 +254,9 @@ async fn personagem_realista_com_pacotes_testado_na_engine() {
     assert_eq!(teste["erros"], json!([]));
     // movimento no humano realista (esqueleto de jogo): árvore, pés no chão, olhar e golpe andando
     comum::conferir_movimento(teste);
+    let cc = &teste["cena_curta"];
+    assert_eq!(cc["terminou"], true, "{cc}");
+    assert_eq!(cc["boca_mexeu"], true, "a boca do humano realista acompanha a fala: {cc}");
     let pend = f.chamar("check_licenses", json!({}), "claude-code").await.unwrap();
     assert_eq!(pend["pode_vender"], true, "{pend}");
     if let Ok(d) = std::env::var("FORNALHA_TESTE_SAIDA") {

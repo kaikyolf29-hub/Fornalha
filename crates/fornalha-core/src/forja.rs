@@ -11,13 +11,17 @@ use serde_json::Value;
 use crate::erro::{Erro, Resultado};
 use crate::externas::{self, Achado};
 
-const SCRIPTS: [(&str, &str); 24] = [
+const SCRIPTS: [(&str, &str); 37] = [
     ("fornalha_main.py", include_str!("../blender/fornalha_main.py")),
     ("fc_comum.py", include_str!("../blender/fc_comum.py")),
     ("fc_personagem.py", include_str!("../blender/fc_personagem.py")),
     ("fc_animacoes.py", include_str!("../blender/fc_animacoes.py")),
     ("fc_armas.py", include_str!("../blender/fc_armas.py")),
     ("fc_mundo.py", include_str!("../blender/fc_mundo.py")),
+    ("fc_mapa.py", include_str!("../blender/fc_mapa.py")),
+    ("fc_masmorra.py", include_str!("../blender/fc_masmorra.py")),
+    ("fc_comparar.py", include_str!("../blender/fc_comparar.py")),
+    ("fc_pecas.py", include_str!("../blender/fc_pecas.py")),
     ("fc_placa.py", include_str!("../blender/fc_placa.py")),
     ("fc_humano.py", include_str!("../blender/fc_humano.py")),
     ("fc_roupa.py", include_str!("../blender/fc_roupa.py")),
@@ -36,6 +40,15 @@ const SCRIPTS: [(&str, &str); 24] = [
     ("fc_molde.py", include_str!("../blender/fc_molde.py")),
     ("fc_rig_generico.py", include_str!("../blender/fc_rig_generico.py")),
     ("fc_eixo.py", include_str!("../blender/fc_eixo.py")),
+    ("fc_conferir.py", include_str!("../blender/fc_conferir.py")),
+    ("fc_corrigir.py", include_str!("../blender/fc_corrigir.py")),
+    ("fc_contato.py", include_str!("../blender/fc_contato.py")),
+    ("fc_estudio.py", include_str!("../blender/fc_estudio.py")),
+    ("fc_casca.py", include_str!("../blender/fc_casca.py")),
+    ("fc_banco.py", include_str!("../blender/fc_banco.py")),
+    ("fc_esqueleto.py", include_str!("../blender/fc_esqueleto.py")),
+    ("fc_vestir.py", include_str!("../blender/fc_vestir.py")),
+    ("fc_projetar.py", include_str!("../blender/fc_projetar.py")),
 ];
 
 /// Tipos que a Forja sabe fazer.
@@ -86,13 +99,13 @@ pub async fn rodar(blender: &Achado, pasta_dados: &Path, tarefa: &Value, tempo: 
     let principal_s = principal.to_string_lossy().into_owned();
     let t_s = arq_tarefa.to_string_lossy().into_owned();
     let r_s = arq_resultado.to_string_lossy().into_owned();
-    let saida = externas::rodar(
-        &blender.caminho,
-        &["-b", "--factory-startup", "--python-exit-code", "1", "-P", &principal_s, "--", &t_s, &r_s],
-        tempo,
-        None,
-    )
-    .await?;
+    let nucleos = crate::util::nucleos_do_pesado().map(|n| n.to_string());
+    let mut args: Vec<&str> = vec!["-b", "--factory-startup", "--python-exit-code", "1"];
+    if let Some(n) = nucleos.as_deref() {
+        args.extend(["-t", n]);
+    }
+    args.extend(["-P", &principal_s, "--", &t_s, &r_s]);
+    let saida = externas::rodar_pesado(&blender.caminho, &args, tempo, None, &[]).await?;
     let _ = std::fs::remove_file(&arq_tarefa);
     let resultado: Option<Value> = std::fs::read(&arq_resultado).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let _ = std::fs::remove_file(&arq_resultado);

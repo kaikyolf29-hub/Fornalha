@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 use crate::erro::{Erro, Resultado};
 use crate::fila::{self, Quando, FERRAMENTAS_DA_FILA};
 use crate::forja;
-use crate::ignis;
 use crate::projeto::Projeto;
 use crate::servico::Fornalha;
 
@@ -153,7 +152,7 @@ pub fn plano_por_regras(pedido: &str) -> Vec<Value> {
     passos
 }
 
-async fn plano_pelo_cerebro(f: &Fornalha, p: &Projeto, pedido: &str) -> Resultado<Vec<Value>> {
+async fn plano_pelo_cerebro(f: &Fornalha, cerebro: &crate::cerebro_api::Cerebro, p: &Projeto, pedido: &str) -> Resultado<Vec<Value>> {
     let ferramentas: Vec<Value> = crate::ferramentas::lista()
         .into_iter()
         .filter(|t| FERRAMENTAS_DA_FILA.contains(&t.nome))
@@ -176,11 +175,14 @@ async fn plano_pelo_cerebro(f: &Fornalha, p: &Projeto, pedido: &str) -> Resultad
         "Você é o diretor de produção de um estúdio de jogos e coordena as ferramentas da Fornalha. \
          Transforme o pedido em passos, na ordem certa (mundo e personagens antes de montar na engine; testar por último). \
          Use só as ferramentas da lista e só os argumentos de cada uma; não invente caminhos de arquivo. \
+         Todo passo leva os argumentos que dizem o que fazer: create_character com nome, papel e descricao (e arma, \
+         quando tiver); generate_3d com tipo (arma ou objeto) e pedido (o que é, cores e material). \
+         Não ponha generate_animation para um personagem novo: o create_character já faz as animações. \
          Não inclua o argumento \"projeto\". Responda só o JSON.\nFerramentas: {}",
         serde_json::to_string(&ferramentas).unwrap_or_default()
     );
     let pedido = format!("{}.\nPedido: {pedido}", crate::geracao::texto_do_projeto(p));
-    let v = ignis::conversar_json(f.porta_ignis(), None, &sistema, &pedido, &esquema).await?;
+    let v = cerebro.conversar_json(f, &sistema, &pedido, &esquema).await?;
     Ok(v["passos"].as_array().cloned().unwrap_or_default())
 }
 
@@ -227,6 +229,11 @@ pub fn sanear(passos: Vec<Value>, pedido: &str, raiz: &std::path::Path, avisos: 
                 tirados.push(k);
             }
         }
+        // passo vazio (o Gemini mandou create_character e generate_3d com "argumentos": {} no teste de 28/11):
+        // sem o mínimo, o pedido da pessoa vira a descrição
+        if let Some(preenchido) = preencher_minimo(&nome, &mut args, pedido) {
+            avisos.push(format!("O passo {nome} veio sem {preenchido}: usei o pedido como {preenchido}."));
+        }
         for obrig in esquema["required"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_str()) {
             if args.contains_key(obrig) {
                 continue;
@@ -251,6 +258,30 @@ pub fn sanear(passos: Vec<Value>, pedido: &str, raiz: &std::path::Path, avisos: 
         saida.push(s);
     }
     saida
+}
+
+/// Argumentos sem os quais o passo não faz o que a pessoa pediu: (ferramenta, basta um destes, o que entra
+/// com o pedido quando falta).
+const MINIMOS: [(&str, &[&str], &str); 2] = [
+    ("create_character", &["descricao", "nome", "papel", "tipo", "imagem"], "descricao"),
+    ("generate_3d", &["pedido", "modelo", "pecas", "imagem", "entrada"], "pedido"),
+];
+
+/// Põe o pedido no argumento mínimo que faltou; devolve o nome dele quando pôs.
+fn preencher_minimo(ferramenta: &str, args: &mut serde_json::Map<String, Value>, pedido: &str) -> Option<&'static str> {
+    let (_, basta, entra) = MINIMOS.iter().find(|(f, _, _)| *f == ferramenta)?;
+    let cheio = |v: &Value| v.as_str().is_none_or(|t| !t.trim().is_empty()) && !v.is_null();
+    if basta.iter().any(|k| args.get(*k).is_some_and(cheio)) {
+        return None;
+    }
+    args.insert(entra.to_string(), json!(pedido.chars().take(400).collect::<String>()));
+    if ferramenta == "generate_3d" && !args.contains_key("tipo") {
+        let t = sem_acento(pedido);
+        let arma =
+            forja::ARMAS.iter().any(|a| t.contains(a)) || ["martelo", "espada", "machado", "arco", "adaga"].iter().any(|a| t.contains(a));
+        args.insert("tipo".into(), json!(if arma { "arma" } else { "objeto" }));
+    }
+    Some(entra)
 }
 
 /// O que as regras acharam no pedido e o cérebro esqueceu (ferramenta que nem
@@ -287,10 +318,11 @@ pub async fn planejar(f: &Fornalha, a: ArgsPedido, quem: &str) -> Resultado<Valu
     let p = f.projeto(a.projeto.as_deref())?;
     let mut avisos = Vec::new();
     let mut origem = "regras";
-    let cap = ignis::capacidades(f.porta_ignis()).await;
     let mut passos = Vec::new();
-    if cap["conectado"] == true && cap["conversa"].as_array().is_some_and(|v| !v.is_empty()) {
-        match plano_pelo_cerebro(f, &p, &a.pedido).await {
+    let mut cerebro_usado = None;
+    if let Some(cerebro) = crate::cerebro_api::qual(f).await {
+        cerebro_usado = Some(cerebro.id());
+        match plano_pelo_cerebro(f, &cerebro, &p, &a.pedido).await {
             Ok(v) => {
                 passos = sanear(v, &a.pedido, &p.raiz, &mut avisos);
                 if !passos.is_empty() {
@@ -298,10 +330,12 @@ pub async fn planejar(f: &Fornalha, a: ArgsPedido, quem: &str) -> Resultado<Valu
                 }
                 origem = "cerebro";
             }
-            Err(e) => avisos.push(format!("O cérebro não fez o plano ({}); usei as regras da Fornalha.", e.mensagem)),
+            Err(e) => avisos.push(format!("O cérebro ({}) não fez o plano ({}); usei as regras da Fornalha.", cerebro.nome(), e.mensagem)),
         }
     } else {
-        avisos.push("O Ignis não está aberto: o plano saiu das regras da Fornalha, sem o cérebro.".into());
+        avisos.push(
+            "Sem cérebro (o Ignis não está aberto e nenhum cérebro por API está ligado): o plano saiu das regras da Fornalha.".into(),
+        );
     }
     if passos.is_empty() {
         passos = plano_por_regras(&a.pedido);
@@ -322,7 +356,10 @@ pub async fn planejar(f: &Fornalha, a: ArgsPedido, quem: &str) -> Resultado<Valu
     let mut tarefas = Vec::new();
     if let Some(q) = quando {
         let grupo = format!("plano_{}", crate::util::id_aleatorio(6));
-        let quem_faz = if origem == "cerebro" { format!("cerebro, a pedido de {quem}") } else { quem.to_string() };
+        let quem_faz = match (&cerebro_usado, origem) {
+            (Some(c), "cerebro") => format!("cerebro ({c}), a pedido de {quem}"),
+            _ => quem.to_string(),
+        };
         for s in &passos {
             let mut args = s["argumentos"].clone();
             args["projeto"] = json!(p.raiz);
@@ -339,7 +376,7 @@ pub async fn planejar(f: &Fornalha, a: ArgsPedido, quem: &str) -> Resultado<Valu
         }
     }
     Ok(json!({
-        "pedido": a.pedido, "origem": origem, "passos": passos, "tarefas": tarefas,
+        "pedido": a.pedido, "origem": origem, "cerebro": if origem == "cerebro" { json!(cerebro_usado) } else { Value::Null }, "passos": passos, "tarefas": tarefas,
         "quando": quando.map(|q| if q == Quando::Noite { "noite" } else { "agora" }).unwrap_or("so_o_plano"),
         "avisos": avisos,
     }))

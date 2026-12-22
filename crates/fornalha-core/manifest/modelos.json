@@ -1,6 +1,6 @@
 {
   "formato": 1,
-  "atualizado_em": "2026-11-20",
+  "atualizado_em": "2026-11-30",
   "nota": "Tabela do Plano 1 (níveis e modelos). A Fase 1 mede tudo em placa real antes de fechar a tabela. Licenças conferidas nas páginas dos modelos em 20/11/2026; 'nota' diz o que ainda vale reler antes de vender.",
   "funcoes": [
     {
@@ -682,6 +682,30 @@
       "nota": "Termos, seção 5(b): a Hyper3D não limita o uso da saída; a tabela de planos dá exportação e uso livres nos planos pagos (no grátis, não). A política de retenção da API diz que entradas e saídas não são usadas para treinar."
     },
     {
+      "id": "claude-api",
+      "nome": "Claude pela API da Anthropic (cérebro por API: Haiku, Sonnet, Opus)",
+      "funcao": "cerebro",
+      "onde": "api",
+      "licenca": "Termos Comerciais da Anthropic",
+      "url_licenca": "https://www.anthropic.com/legal/commercial-terms",
+      "uso_comercial": "sim",
+      "nota": "Termos Comerciais (em vigor desde 17/06/2025), seção B: a Anthropic cede ao cliente os direitos sobre as saídas e não treina modelos com o conteúdo do cliente. Cobrança por token (conta no Console). Conferido em 27/11/2026."
+    },
+    {
+      "id": "gemini-api",
+      "nome": "Gemini pela API do Google (cérebro por API: Flash-Lite, Flash, Gemini 4)",
+      "funcao": "cerebro",
+      "onde": "api",
+      "licenca": "Termos da API do Gemini",
+      "url_licenca": "https://ai.google.dev/gemini-api/terms",
+      "uso_comercial": "sim",
+      "obrigacoes": [
+        "No plano grátis o Google usa as entradas e as respostas para melhorar os produtos e pessoas podem ler: não mande nada pessoal ou secreto. No plano pago, não.",
+        "Só para maiores de 18 anos; no Espaço Econômico Europeu, só o plano pago para apps oferecidos a usuários de lá."
+      ],
+      "nota": "Termos da API do Gemini: o Google não reivindica a propriedade do conteúdo gerado; uso profissional ou comercial. Conferido em 27/11/2026."
+    },
+    {
       "id": "mixamo",
       "nome": "Mixamo",
       "funcao": "animacao",
@@ -712,6 +736,16 @@
       "url_licenca": "https://github.com/kaikyolf29-hub/Fornalha",
       "uso_comercial": "sim",
       "nota": "Roda em qualquer computador, sem placa: monta o modelo a partir da ficha. É o que a Fornalha usa quando o TRELLIS.2 não está liberado ou instalado."
+    },
+    {
+      "id": "codigo-blender",
+      "nome": "Fazer por código (o script Python da IA rodando no Blender da Fornalha)",
+      "funcao": "3d",
+      "onde": "fornalha",
+      "licenca": "Do estúdio (feito pelo código que a IA escreveu para o projeto, como a Forja)",
+      "url_licenca": "https://github.com/kaikyolf29-hub/Fornalha",
+      "uso_comercial": "sim",
+      "nota": "Mesma base da Forja da Fornalha: o que sai do Blender pelo código do projeto é do estúdio. O código fica guardado ao lado do resultado (.codigo.py) e vai no recibo. Se o código da IA carregar um arquivo de fora do projeto (textura, modelo baixado), esse arquivo precisa de recibo próprio. A página de licença do Blender (blender.org/about/license) não abriu para o agente em 28/11/2026 (403): conferir lá antes da venda."
     },
     {
       "id": "biblioteca-fornalha",
@@ -783,6 +817,85 @@
       "nota": "89 animações limpas de jogo (andar, correr, pular, rolar, combos de espada, escudo, socos, golpe, morte, zumbi), passadas para o esqueleto do personagem."
     },
     {
+      "id": "captura-accad",
+      "nome": "Capturas de movimento do ACCAD (Open Motion Project, Ohio State)",
+      "funcao": "animacao",
+      "onde": "biblioteca",
+      "licenca": "CC BY 3.0",
+      "url_licenca": "https://accad.osu.edu/research/motion-lab/mocap-system-and-data",
+      "uso_comercial": "sim",
+      "nota": "149+ capturas em BVH (andar, correr, virar, agachar, carregar, socos, chutes, bloqueios, esquivas, passos de luta). Crédito obrigatório: Open Motion Project by ACCAD/The Ohio State University. Use a versão original do ACCAD, não a do AMASS."
+    },
+    {
+      "id": "captura-100style",
+      "nome": "100STYLE (100 estilos de andar e correr, Ian Mason et al.)",
+      "funcao": "animacao",
+      "onde": "biblioteca",
+      "licenca": "CC BY 4.0",
+      "url_licenca": "https://www.ianxmason.com/100style/",
+      "uso_comercial": "sim",
+      "nota": "Locomoção em 100 estilos (andar, correr, de lado, de costas, virar), 60 qps, em BVH. Crédito obrigatório: The 100STYLE Dataset - Ian Mason."
+    },
+    {
+      "id": "captura-mixamo",
+      "nome": "Animações do Mixamo (Adobe), baixadas pela própria pessoa",
+      "funcao": "animacao",
+      "onde": "biblioteca",
+      "licenca": "Termos da Adobe (Mixamo)",
+      "url_licenca": "https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html",
+      "uso_comercial": "condicional",
+      "nota": "A pessoa baixa com a própria conta Adobe e traz os arquivos (import_motion); a Fornalha não baixa nem redistribui. Os termos de uso em jogo comercial são da Adobe e a pessoa confere e aceita pela janela.",
+      "aceite": "adobe-mixamo"
+    },
+    {
+      "id": "captura-cmu",
+      "nome": "Capturas de movimento da CMU (Carnegie Mellon)",
+      "funcao": "animacao",
+      "onde": "biblioteca",
+      "licenca": "Uso livre (CMU Graphics Lab Motion Capture Database)",
+      "url_licenca": "http://mocap.cs.cmu.edu/faqs.php",
+      "uso_comercial": "sim",
+      "nota": "Pode ir em produto vendido; não pode revender os dados em si. Arquivos trazidos pela pessoa (import_motion)."
+    },
+    {
+      "id": "kimodo-motion-correction",
+      "nome": "Correção de contato (Kimodo MotionCorrection, NVIDIA)",
+      "funcao": "animacao",
+      "onde": "fornalha",
+      "licenca": "Apache 2.0 (código C++) + MPL 2.0 (Eigen)",
+      "url_licenca": "https://github.com/nv-tlabs/kimodo",
+      "uso_comercial": "sim",
+      "obrigacoes": [
+        "Crédito: Kimodo MotionCorrection - NVIDIA (Apache-2.0)"
+      ],
+      "nota": "Só a pasta MotionCorrection do Kimodo (C++ com Eigen, sem rede neural e sem pesos), compilada dentro do núcleo: trava pé e mão no chão por intervalo com IK de dois ossos e um corretor de trajetória. Roda no processador. O resto do Kimodo (o gerador de movimento e os pesos) não entra. Aviso Apache 2.0 e MPL 2.0 do Eigen em AVISOS.md."
+    },
+    {
+      "id": "gem-x",
+      "nome": "Captura por vídeo (GEM-X + SOMA-X, NVIDIA)",
+      "funcao": "animacao",
+      "onde": "worker",
+      "licenca": "NVIDIA Open Model License (pesos) + Apache 2.0 (código e SOMA-X) + DINOv3 License (codificador)",
+      "url_licenca": "https://huggingface.co/nvidia/GEM-X",
+      "uso_comercial": "condicional",
+      "aceite": "nvidia-gem-x",
+      "obrigacoes": [
+        "Crédito: GEM-X e SOMA-X - NVIDIA (NVIDIA Open Model License)",
+        "Built with DINOv3"
+      ],
+      "nota": "Vídeo de uma pessoa vira movimento no esqueleto SOMA (77 juntas), reaproveitado no fornalha-forja-1. Os pesos (nvidia/GEM-X no Hugging Face) estão na NVIDIA Open Model License, que permite uso comercial e venda do que for feito; quem distribui leva a cópia da licença e o aviso \"Licensed by NVIDIA Corporation under the NVIDIA Open Model License\". O codificador de imagem vem do DINOv3 (licença da Meta: uso comercial permitido, sem uso militar nem por quem está sob sanções; crédito \"Built with DINOv3\"). O detector de pessoa padrão do GEM-X (YOLOX treinado no HumanArt, não comercial) NÃO é usado: a Fornalha acha a pessoa por subtração de fundo (câmera parada). Aceite só pela janela. Recomendado placa NVIDIA; no processador é lento."
+    },
+    {
+      "id": "captura-video-nao-comercial",
+      "nome": "Captura por vídeo com modelo não comercial (SMPL, GVHMR...)",
+      "funcao": "animacao",
+      "onde": "worker",
+      "licenca": "Não comercial (SMPL, SMPL-X, SMPL-H, MANO e derivados)",
+      "url_licenca": "https://smpl.is.tue.mpg.de/modellicense.html",
+      "uso_comercial": "nao",
+      "nota": "Movimento trazido de fora que saiu de modelo sem licença comercial: SMPL, SMPL-X, SMPL-H, MANO, ExMR, GVHMR, FlowHMR, VGGT-Omega, WHAM, TRAM, 4D-Humans, HMR 2.0 e parecidos. Entra no banco só em projeto não comercial; em projeto comercial a régua de licenças bloqueia. Também é o que vale para um modelo de vídeo que a Fornalha não conhece."
+    },
+    {
       "id": "materiais-ambientcg",
       "nome": "Materiais PBR e céus HDRI (ambientCG)",
       "funcao": "imagem",
@@ -805,11 +918,27 @@
   "grupos_de_aceite": {
     "tencent-hunyuan": {
       "nome": "Licença comunitária da Tencent (Hunyuan)",
-      "texto": "Uso comercial permitido, com regras de território (a licença não vale na União Europeia, no Reino Unido e na Coreia do Sul) e de número de usuários. Leia a licença antes de aceitar. Sem aceite, a Fornalha usa as alternativas: a biblioteca de animações e, no 3D, o TRELLIS.2 (quando a textura sem o nvdiffrast ficar pronta, na Fase 1)."
+      "texto": "Uso comercial permitido, com regras de território (a licença não vale na União Europeia, no Reino Unido e na Coreia do Sul) e de número de usuários. Leia a licença antes de aceitar. Sem aceite, a Fornalha usa as alternativas: a biblioteca de animações e, no 3D, o TRELLIS.2 (quando a textura sem o nvdiffrast ficar pronta, na Fase 1).",
+      "libera": "As animações geradas por texto (HY-Motion) e o 3D do Hunyuan, na placa NVIDIA.",
+      "url": "https://github.com/Tencent-Hunyuan/HY-Motion-1.0"
+    },
+    "adobe-mixamo": {
+      "nome": "Animações do Mixamo (Adobe)",
+      "texto": "As animações do Mixamo são da Adobe. Você baixa com a sua conta Adobe em mixamo.com e a Fornalha só usa os arquivos que você trouxer, sem redistribuir. Confira os termos da Adobe (FAQ do Mixamo e termos gerais) sobre uso em jogo comercial antes de aceitar: a Fornalha não confere por você. Sem aceite, use o banco do Quaternius (CC0), do ACCAD (CC BY 3.0) e do 100STYLE (CC BY 4.0).",
+      "libera": "Usar no jogo as animações do Mixamo que você baixar com a sua conta Adobe.",
+      "url": "https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html"
     },
     "meta-dinov3": {
       "nome": "Licença do DINOv3 (Meta) — 3D pela IA",
-      "texto": "O 3D pela IA (TRELLIS.2, MIT) usa o codificador de imagem DINOv3 da Meta. A licença permite usar, copiar, distribuir e vender o que for feito, inclusive em jogo comercial; proíbe uso militar, de armas reais e espionagem, e o uso por quem está sob sanções comerciais (EUA, ONU, UE, Reino Unido). Leia em ai.meta.com/resources/models-and-libraries/dinov3-license antes de aceitar. Sem aceite, o personagem sai pelo humano da Fornalha (Blender)."
+      "texto": "O 3D pela IA (TRELLIS.2, MIT) usa o codificador de imagem DINOv3 da Meta. A licença permite usar, copiar, distribuir e vender o que for feito, inclusive em jogo comercial; proíbe uso militar, de armas reais e espionagem, e o uso por quem está sob sanções comerciais (EUA, ONU, UE, Reino Unido). Leia em ai.meta.com/resources/models-and-libraries/dinov3-license antes de aceitar. Sem aceite, o personagem sai pelo humano da Fornalha (Blender).",
+      "libera": "O 3D pela IA (TRELLIS.2): a imagem de conceito vira malha com textura, no processador ou na placa.",
+      "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
+    },
+    "nvidia-gem-x": {
+      "nome": "NVIDIA Open Model License (GEM-X) — captura por vídeo",
+      "texto": "A captura por vídeo usa os pesos do GEM-X e o corpo SOMA-X da NVIDIA. A NVIDIA Open Model License permite usar, modificar e vender o que for feito, inclusive em jogo comercial; quem distribui leva uma cópia da licença e o aviso \"Licensed by NVIDIA Corporation under the NVIDIA Open Model License\", e a licença acaba se você processar a NVIDIA por patente ou direito autoral sobre o modelo ou se tirar as travas de segurança dele. O GEM-X usa o codificador DINOv3 da Meta: uso comercial permitido, proibido uso militar, de armas reais e espionagem, e por quem está sob sanções comerciais; o jogo mostra \"Built with DINOv3\" nos créditos. Leia as duas licenças antes de aceitar. Sem aceite, use o banco de capturas (CC0, CC BY) e a correção de contato.",
+      "libera": "Capturar movimento de um vídeo seu com o GEM-X e passar para o boneco do jogo.",
+      "url": "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/"
     }
   }
 }

@@ -3,7 +3,9 @@
 //! - TRELLIS.2: imagem de conceito → malha alta com cor por vértice (sem o
 //!   nvdiffrast; a textura é assada depois no Blender);
 //! - UniRig: esqueleto e pesos para criaturas que não são humanoides;
-//! - HY-Motion: texto → movimento (SMPL), aplicado no esqueleto padrão no Blender.
+//! - HY-Motion: texto → movimento (SMPL), aplicado no esqueleto padrão no Blender;
+//! - GEM-X + SOMA-X (NVIDIA): vídeo de uma pessoa → movimento (BVH no esqueleto SOMA), que o
+//!   banco de movimento passa para o esqueleto de jogo. Roda também no processador, devagar.
 //!
 //! O protocolo é o mesmo da Forja: `python <worker>.py tarefa.json resultado.json`.
 //! Sem a placa ou sem o worker instalado, a Fornalha usa a alternativa que roda
@@ -19,12 +21,15 @@ use crate::erro::{Erro, Resultado};
 use crate::externas;
 use crate::paths::Paths;
 
-const SCRIPTS: [(&str, &str); 8] = [
+const SCRIPTS: [(&str, &str); 10] = [
+    // primeiro: o último da lista marca que a pasta está completa
+    ("instalacao_segura.py", include_str!("../workers/instalacao_segura.py")),
     ("fw_comum.py", include_str!("../workers/fw_comum.py")),
     ("api_3d.py", include_str!("../workers/api_3d.py")),
     ("trellis2_fornalha.py", include_str!("../workers/trellis2_fornalha.py")),
     ("unirig_fornalha.py", include_str!("../workers/unirig_fornalha.py")),
     ("hymotion_fornalha.py", include_str!("../workers/hymotion_fornalha.py")),
+    ("gemx_fornalha.py", include_str!("../workers/gemx_fornalha.py")),
     ("pacotes.py", include_str!("../workers/pacotes.py")),
     ("instalar_comfyui.py", include_str!("../workers/instalar_comfyui.py")),
     ("instalar.py", include_str!("../workers/instalar.py")),
@@ -36,16 +41,18 @@ pub enum Worker {
     Trellis2,
     UniRig,
     HyMotion,
+    GemX,
 }
 
 impl Worker {
-    pub const TODOS: [Worker; 3] = [Worker::Trellis2, Worker::UniRig, Worker::HyMotion];
+    pub const TODOS: [Worker; 4] = [Worker::Trellis2, Worker::UniRig, Worker::HyMotion, Worker::GemX];
 
     pub fn id(self) -> &'static str {
         match self {
             Worker::Trellis2 => "trellis2",
             Worker::UniRig => "unirig",
             Worker::HyMotion => "hy-motion",
+            Worker::GemX => "gem-x",
         }
     }
 
@@ -54,6 +61,7 @@ impl Worker {
             Worker::Trellis2 => "TRELLIS.2 (3D da imagem de conceito)",
             Worker::UniRig => "UniRig (esqueleto para criaturas)",
             Worker::HyMotion => "HY-Motion (movimento a partir do texto)",
+            Worker::GemX => "GEM-X (captura de movimento por vídeo, NVIDIA)",
         }
     }
 
@@ -69,6 +77,8 @@ impl Worker {
             Some(Worker::UniRig)
         } else if modelo.starts_with("hy-motion") {
             Some(Worker::HyMotion)
+        } else if modelo == "gem-x" {
+            Some(Worker::GemX)
         } else {
             None
         }
@@ -79,13 +89,20 @@ impl Worker {
             Worker::Trellis2 => "trellis2_fornalha.py",
             Worker::UniRig => "unirig_fornalha.py",
             Worker::HyMotion => "hymotion_fornalha.py",
+            Worker::GemX => "gemx_fornalha.py",
         }
+    }
+
+    /// Roda também sem placa NVIDIA (no processador, bem mais devagar).
+    pub fn processador_ok(self) -> bool {
+        matches!(self, Worker::GemX)
     }
 
     /// Grupo de licença que a pessoa precisa aceitar na janela antes de instalar.
     pub fn aceite(self) -> Option<&'static str> {
         match self {
             Worker::HyMotion => Some("tencent-hunyuan"),
+            Worker::GemX => Some("nvidia-gem-x"),
             _ => None,
         }
     }
@@ -195,7 +212,7 @@ pub async fn rodar(paths: &Paths, w: Worker, inst: &Instalacao, tarefa: &Value, 
     if std::env::var_os("HF_HOME").is_none() {
         env.push(("HF_HOME", hf.as_str()));
     }
-    let saida = externas::rodar_com_env(&inst.python, &[&script, &t_s, &r_s], tempo, Some(&inst.repo), &env).await?;
+    let saida = externas::rodar_pesado(&inst.python, &[&script, &t_s, &r_s], tempo, Some(&inst.repo), &env).await?;
     let _ = std::fs::remove_file(&arq_tarefa);
     let resultado: Option<Value> = std::fs::read(&arq_resultado).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let _ = std::fs::remove_file(&arq_resultado);
@@ -246,6 +263,14 @@ pub async fn verificar(paths: &Paths, w: Worker) -> Resultado<Value> {
             }
             json!({"ok": true, "cuda": true})
         }
+        // a captura por vídeo roda também no processador: confere os arquivos e diz se achou a placa
+        Worker::GemX => {
+            let r = rodar(paths, w, &inst, &json!({"tarefa": "verificar"}), Duration::from_secs(600)).await?;
+            if r["pronto"] != true {
+                return Err(Erro::novo("worker_incompleto", format!("Faltam arquivos do GEM-X: {}", r["faltam"])));
+            }
+            r
+        }
     };
     inst.sem = if r["sem_nvdiffrast"] == true { vec!["nvdiffrast".into()] } else { vec![] };
     inst.verificado_em = Some(crate::util::agora_iso());
@@ -253,10 +278,75 @@ pub async fn verificar(paths: &Paths, w: Worker) -> Resultado<Value> {
     Ok(json!({"worker": w.id(), "verificado": true, "sem": inst.sem, "resultado": r}))
 }
 
+/// Pastas onde procurar o Python: o PATH da Fornalha e, no Windows, o PATH gravado no registro (o
+/// instalador do Python muda ele, e a Fornalha aberta antes não via sem reiniciar — PC do criador,
+/// 28/11) e as pastas padrão do instalador do python.org e do winget.
+async fn pastas_do_python() -> Vec<PathBuf> {
+    let mut pastas: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    #[cfg(windows)]
+    {
+        for chave in [r"HKCU\Environment", r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"] {
+            let mut cmd = tokio::process::Command::new("reg");
+            cmd.args(["query", chave, "/v", "Path"]);
+            crate::util::hide_console(&mut cmd);
+            if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
+                let texto = String::from_utf8_lossy(&out.stdout).into_owned();
+                if let Some(valor) = texto.lines().find_map(|l| l.split("REG_EXPAND_SZ").nth(1).or_else(|| l.split("REG_SZ").nth(1))) {
+                    pastas.extend(valor.trim().split(';').filter(|p| !p.is_empty()).map(|p| PathBuf::from(expandir_variaveis(p))));
+                }
+            }
+        }
+        for base in [
+            std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("Programs").join("Python")),
+            std::env::var_os("ProgramFiles").map(PathBuf::from),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Ok(rd) = std::fs::read_dir(&base) {
+                let mut v: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Python3")))
+                    .collect();
+                v.sort();
+                v.reverse(); // a versão mais nova primeiro
+                pastas.extend(v);
+            }
+        }
+    }
+    let mut vistas = std::collections::HashSet::new();
+    pastas.retain(|p| vistas.insert(p.clone()));
+    pastas
+}
+
+/// "%USERPROFILE%\x" → "C:\Users\fulano\x" (o PATH do registro guarda assim).
+pub fn expandir_variaveis(texto: &str) -> String {
+    let mut saida = String::new();
+    let mut resto = texto;
+    while let Some(i) = resto.find('%') {
+        saida.push_str(&resto[..i]);
+        let depois = &resto[i + 1..];
+        match depois.find('%') {
+            Some(j) => {
+                let nome = &depois[..j];
+                saida.push_str(&std::env::var(nome).unwrap_or_else(|_| format!("%{nome}%")));
+                resto = &depois[j + 1..];
+            }
+            None => {
+                saida.push('%');
+                resto = depois;
+            }
+        }
+    }
+    saida.push_str(resto);
+    saida
+}
+
 /// Python do sistema (3.10 ou mais novo) para criar os ambientes dos workers.
 pub async fn python_do_sistema() -> Option<PathBuf> {
     let nomes: &[&str] = if cfg!(windows) { &["python.exe", "python3.exe"] } else { &["python3", "python"] };
-    let caminhos: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let caminhos = pastas_do_python().await;
     for dir in caminhos {
         for n in nomes {
             let c = dir.join(n);
@@ -272,6 +362,93 @@ pub async fn python_do_sistema() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// O que a janela precisa saber antes do clique: há Python 3.10+ no sistema (motor de imagem, 3D pela IA,
+/// modelos de placa) e há algum Python para os pacotes (o do sistema ou o do Blender)? Guardado por 20 s.
+static PYTHON_GUARDADO: std::sync::Mutex<Option<(std::time::Instant, Value)>> = std::sync::Mutex::new(None);
+
+pub async fn estado_python(paths: &Paths) -> Value {
+    if let Some((quando, v)) = PYTHON_GUARDADO.lock().unwrap().clone() {
+        if quando.elapsed() < Duration::from_secs(20) {
+            return v;
+        }
+    }
+    let instalando = paths.logs_dir().join("python.instalando").is_file();
+    if instalando {
+        // durante a instalação, sem guardar: a janela acompanha
+        *PYTHON_GUARDADO.lock().unwrap() = None;
+    }
+    let sistema = python_do_sistema().await;
+    let pacotes = match &sistema {
+        Some(p) => Some(p.clone()),
+        None => python_para(paths).await,
+    };
+    let log = std::fs::read_to_string(paths.logs_dir().join("python.log")).unwrap_or_default();
+    let ultima = log.lines().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim().to_string());
+    let v = json!({"sistema": sistema, "para_pacotes": pacotes.is_some(), "instalando": instalando, "ultima": ultima,
+                   "pode_instalar": cfg!(windows),
+                   "dica": "Instale o Python 3.12 (python.org, marque \"Add python.exe to PATH\") ou clique em Instalar o Python."});
+    if instalando {
+        return v;
+    }
+    *PYTHON_GUARDADO.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+    v
+}
+
+/// Instala o Python 3.12 só para este usuário pelo winget (Windows 10/11), em segundo plano, quando a
+/// pessoa clica na janela. A Fornalha passa a achar ele sem reiniciar (pastas_do_python).
+pub async fn instalar_python(paths: &Paths) -> Resultado<Value> {
+    if !cfg!(windows) {
+        return Err(Erro::novo("sem_winget", "No Linux, instale o python3 (3.10 ou mais novo) pelo gerenciador de pacotes do sistema."));
+    }
+    let pasta = paths.logs_dir();
+    std::fs::create_dir_all(&pasta).map_err(|e| Erro::io(&pasta, e))?;
+    let marca = pasta.join("python.instalando");
+    if marca.is_file() {
+        return Ok(json!({"iniciado": false, "ja_instalando": true}));
+    }
+    let log = pasta.join("python.log");
+    let saida = std::fs::File::create(&log).map_err(|e| Erro::io(&log, e))?;
+    let mut cmd = tokio::process::Command::new("winget");
+    cmd.args([
+        "install",
+        "-e",
+        "--id",
+        "Python.Python.3.12",
+        "--scope",
+        "user",
+        "--silent",
+        "--accept-source-agreements",
+        "--accept-package-agreements",
+        "--disable-interactivity",
+    ])
+    .stdin(std::process::Stdio::null())
+    .stdout(saida.try_clone().map_err(|e| Erro::io(&log, e))?)
+    .stderr(saida);
+    crate::util::hide_console(&mut cmd);
+    let mut filho = cmd.spawn().map_err(|e| {
+        Erro::novo(
+            "sem_winget",
+            format!("Não consegui abrir o winget ({e}). Instale o Python 3.12 pelo python.org, marcando \"Add python.exe to PATH\"."),
+        )
+    })?;
+    std::fs::write(&marca, crate::util::agora_iso()).ok();
+    *PYTHON_GUARDADO.lock().unwrap() = None;
+    tokio::spawn(async move {
+        let ok = filho.wait().await.map(|s| s.success()).unwrap_or(false);
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&log) {
+            use std::io::Write;
+            let _ = writeln!(
+                f,
+                "{}",
+                if ok { "Pronto: Python 3.12 instalado." } else { "ERRO: o winget não terminou a instalação (veja as linhas acima)." }
+            );
+        }
+        let _ = std::fs::remove_file(&marca);
+        *PYTHON_GUARDADO.lock().unwrap() = None;
+    });
+    Ok(json!({"iniciado": true}))
 }
 
 /// Python para os scripts de download (pacotes, motor de imagem): o do sistema (3.10+) ou, sem ele,
@@ -340,6 +517,8 @@ async fn comando_de_instalacao(paths: &Paths, w: Worker, pular_pesos: bool) -> R
 
 /// Instala aqui mesmo, mostrando o progresso no terminal, e verifica no fim (linha de comando).
 pub async fn instalar_e_esperar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<Value> {
+    let _vez = crate::vez::Vez::pegar(&pasta(paths, w).join("instalando"))
+        .ok_or_else(|| Erro::novo("ja_instalando", format!("Já tem uma instalação do {} em andamento.", w.nome())))?;
     let (mut cmd, _) = comando_de_instalacao(paths, w, pular_pesos).await?;
     let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
     if !ok {
@@ -354,6 +533,10 @@ pub async fn instalar_e_esperar(paths: &Paths, w: Worker, pular_pesos: bool) -> 
 /// Começa a instalação em segundo plano (download de vários GB). O progresso fica
 /// em `<pasta>/instalacao.log`; quando termina, a Fornalha verifica sozinha.
 pub async fn instalar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<Value> {
+    // uma instalação por modelo: o segundo clique não abre outro instalador por cima
+    let Some(vez) = crate::vez::Vez::pegar(&pasta(paths, w).join("instalando")) else {
+        return Ok(json!({"worker": w.id(), "iniciado": false, "ja_instalando": true}));
+    };
     let (mut cmd, destino) = comando_de_instalacao(paths, w, pular_pesos).await?;
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
@@ -361,11 +544,10 @@ pub async fn instalar(paths: &Paths, w: Worker, pular_pesos: bool) -> Resultado<
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("instalacao_falhou", format!("Não consegui abrir o instalador: {e}")))?;
-    std::fs::write(destino.join("instalando"), crate::util::agora_iso()).ok();
     let paths2 = paths.clone();
     tokio::spawn(async move {
         let ok = filho.wait().await.map(|s| s.success()).unwrap_or(false);
-        let _ = std::fs::remove_file(pasta(&paths2, w).join("instalando"));
+        drop(vez);
         if ok {
             let _ = verificar(&paths2, w).await;
         }
@@ -392,11 +574,23 @@ pub fn estado(paths: &Paths) -> Value {
                 "instalado": inst.is_some(),
                 "verificado": inst.as_ref().is_some_and(|i| i.verificado_em.is_some()),
                 "sem": inst.as_ref().map(|i| i.sem.clone()).unwrap_or_default(),
-                "instalando": p.join("instalando").is_file(),
+                "instalando": crate::vez::em_curso(&p.join("instalando")),
                 "aceite": w.aceite(),
+                "processador_ok": w.processador_ok(),
                 "log": final_do_log(&p.join("instalacao.log"), 6),
             })
         })
         .collect();
     json!(lista)
+}
+
+#[cfg(test)]
+mod tests_variaveis {
+    #[test]
+    fn expande_as_variaveis_do_path() {
+        std::env::set_var("FORNALHA_TESTE_VAR", r"C:\Users\fulano");
+        assert_eq!(super::expandir_variaveis(r"%FORNALHA_TESTE_VAR%\AppData"), r"C:\Users\fulano\AppData");
+        assert_eq!(super::expandir_variaveis("sem variavel"), "sem variavel");
+        assert_eq!(super::expandir_variaveis("100% feito"), "100% feito");
+    }
 }

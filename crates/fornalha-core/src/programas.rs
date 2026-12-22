@@ -1,6 +1,8 @@
-//! Baixar o Blender e a Godot para a pasta da Fornalha, só quando a pessoa clica (Máquina →
+//! Baixar o Blender, a Godot e a Erethea para a pasta da Fornalha, só quando a pessoa clica (Máquina →
 //! Programas → Baixar) ou pede pela linha de comando. Versões fixas, conferidas pela soma publicada
-//! pelo próprio projeto (Blender: SHA-256 de download.blender.org; Godot: SHA-512 de SHA512-SUMS.txt).
+//! pelo próprio projeto (Blender: SHA-256 de download.blender.org; Godot: SHA-512 de SHA512-SUMS.txt;
+//! Erethea: SHA-256 do "digest" do instalador na release do GitHub). A Erethea vem como instalador do
+//! Windows (sem perguntas, na pasta da Fornalha); no Linux ainda não há build público.
 //!
 //! O núcleo continua sem HTTPS de saída: o download é o `curl` do sistema (no Windows 10/11 o de
 //! System32) e a extração é o `tar` do sistema (no Windows o bsdtar de System32, que abre zip). Os
@@ -38,35 +40,36 @@ pub struct Download {
     pub tamanho: &'static str,
 }
 
-pub const BLENDER_VERSAO: &str = "5.2.4";
+pub const BLENDER_VERSAO: &str = "5.3.0";
 pub const GODOT_VERSAO: &str = "4.6.1";
+pub const ERETHEA_VERSAO: &str = "4.8.0-beta.3";
 
-/// O download do programa para o sistema (só Blender e Godot; a Erethea é do criador).
+/// O download do programa para o sistema (a Erethea só no Windows: é o build público que existe).
 pub fn download(programa: Programa, windows: bool) -> Option<Download> {
     let d = match (programa, windows) {
         (Programa::Blender, true) => Download {
             programa,
             versao: BLENDER_VERSAO,
-            url: "https://download.blender.org/release/Blender5.2/blender-5.2.4-windows-x64.zip",
+            url: "https://download.blender.org/release/Blender5.3/blender-5.3.0-windows-x64.zip",
             espelhos: &[
-                "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-5.2.4-windows-x64.zip",
-                "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.2/blender-5.2.4-windows-x64.zip",
+                "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.3/blender-5.3.0-windows-x64.zip",
+                "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.3/blender-5.3.0-windows-x64.zip",
             ],
-            arquivo: "blender-5.2.4-windows-x64.zip",
-            soma: Soma::Sha256("bbd78f8931dc940444da4ff2983374930f9f5c092ae0e330588e9760bb9d967c"),
-            tamanho: "≈ 420 MB",
+            arquivo: "blender-5.3.0-windows-x64.zip",
+            soma: Soma::Sha256("3ac567a63d59d9934f7b9213bfb27ba05760e1fb366f8f55c381573ec3eabfa8"),
+            tamanho: "≈ 430 MB",
         },
         (Programa::Blender, false) => Download {
             programa,
             versao: BLENDER_VERSAO,
-            url: "https://download.blender.org/release/Blender5.2/blender-5.2.4-linux-x64.tar.xz",
+            url: "https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz",
             espelhos: &[
-                "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.2/blender-5.2.4-linux-x64.tar.xz",
-                "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.2/blender-5.2.4-linux-x64.tar.xz",
+                "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz",
+                "https://ftp.nluug.nl/pub/graphics/blender/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz",
             ],
-            arquivo: "blender-5.2.4-linux-x64.tar.xz",
-            soma: Soma::Sha256("2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86"),
-            tamanho: "≈ 380 MB",
+            arquivo: "blender-5.3.0-linux-x64.tar.xz",
+            soma: Soma::Sha256("dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05"),
+            tamanho: "≈ 410 MB",
         },
         (Programa::Godot, true) => Download {
             programa,
@@ -90,7 +93,20 @@ pub fn download(programa: Programa, windows: bool) -> Option<Download> {
             ),
             tamanho: "≈ 70 MB",
         },
-        (Programa::Erethea, _) => return None,
+        // 4.8.0-beta.3 (30/11/2026): o logo novo (o mascote em pixel art) sobre a beta.2 de 29/11, que trouxe o
+        // pacote de IA do MCP do editor (run_script com desfazer, create_animation, check_scene, take_screenshot
+        // com save_to), reflexos e o editor em português. O número segue o da
+        // Godot em que ela se baseia (decisão do criador). SHA-256 do arquivo baixado da release, conferido no CI
+        (Programa::Erethea, true) => Download {
+            programa,
+            versao: ERETHEA_VERSAO,
+            url: "https://github.com/kaikyolf29-hub/-Erethea-Engine/releases/download/v4.8.0-beta.3/erethea-setup-x86_64.exe",
+            espelhos: &[],
+            arquivo: "erethea-setup-x86_64.exe",
+            soma: Soma::Sha256("a98a64f83d35586cffbe97bee0eeb68982902dfffeb40a199c5c24979d73b427"),
+            tamanho: "≈ 100 MB",
+        },
+        (Programa::Erethea, false) => return None,
     };
     Some(d)
 }
@@ -111,14 +127,14 @@ fn log(paths: &Paths, p: Programa) -> PathBuf {
 /// Situação dos downloads, para a janela: baixando (com MB já recebidos) e a última linha do registro.
 pub fn estado(paths: &Paths) -> Value {
     let mut m = serde_json::Map::new();
-    for p in [Programa::Blender, Programa::Godot] {
+    for p in [Programa::Blender, Programa::Godot, Programa::Erethea] {
         let Some(d) = download(p, cfg!(windows)) else { continue };
         let parte = pasta(paths).join(format!("{}.parte", d.arquivo));
         let mb = std::fs::metadata(&parte).map(|m| m.len() / (1024 * 1024)).unwrap_or(0);
         let ultima = std::fs::read_to_string(log(paths, p)).ok().and_then(|t| t.lines().last().map(String::from));
         m.insert(
             p.id().into(),
-            json!({"baixando": marca(paths, p).is_file(), "mb": mb, "versao": d.versao, "tamanho": d.tamanho, "ultima": ultima}),
+            json!({"baixando": crate::vez::em_curso(&marca(paths, p)), "mb": mb, "versao": d.versao, "tamanho": d.tamanho, "ultima": ultima}),
         );
     }
     Value::Object(m)
@@ -191,6 +207,7 @@ pub fn executavel(paths: &Paths, p: Programa) -> PathBuf {
     match p {
         Programa::Blender => pasta(paths).join("blender").join(exe("blender")),
         Programa::Godot if cfg!(windows) => pasta(paths).join("godot").join("godot_console.exe"),
+        Programa::Erethea if cfg!(windows) => pasta(paths).join("erethea").join("erethea.console.exe"),
         _ => pasta(paths).join(p.id()).join(p.id()),
     }
 }
@@ -198,11 +215,21 @@ pub fn executavel(paths: &Paths, p: Programa) -> PathBuf {
 /// Baixa, confere, extrai e põe no lugar. Devolve o executável. Demora (centenas de MB).
 pub async fn baixar_e_esperar(paths: &Paths, p: Programa) -> Resultado<PathBuf> {
     let d = download(p, cfg!(windows)).ok_or_else(|| Erro::novo("sem_download", format!("O {} não é baixado pela Fornalha.", p.nome())))?;
+    let vez = pegar_vez(paths, p)?;
+    baixar_com_vez(paths, &d, vez).await
+}
+
+/// Um download por programa: o segundo clique não baixa outro por cima.
+fn pegar_vez(paths: &Paths, p: Programa) -> Resultado<crate::vez::Vez> {
+    crate::vez::Vez::pegar(&marca(paths, p)).ok_or_else(|| Erro::novo("ja_baixando", format!("O {} já está sendo baixado.", p.nome())))
+}
+
+async fn baixar_com_vez(paths: &Paths, d: &Download, vez: crate::vez::Vez) -> Resultado<PathBuf> {
+    let p = d.programa;
     let base = pasta(paths);
     std::fs::create_dir_all(&base).map_err(|e| Erro::io(&base, e))?;
-    std::fs::write(marca(paths, p), crate::util::agora_iso()).ok();
-    let r = instalar(paths, &d, &base).await;
-    let _ = std::fs::remove_file(marca(paths, p));
+    let r = instalar(paths, d, &base).await;
+    drop(vez);
     match &r {
         Ok(exe) => registrar(paths, p, &format!("pronto: {}", exe.display())),
         Err(e) => registrar(paths, p, &format!("ERRO: {}", e.mensagem)),
@@ -248,6 +275,9 @@ async fn instalar(paths: &Paths, d: &Download, base: &Path) -> Resultado<PathBuf
     // (a versão antiga continua funcionando até lá)
     let arquivo = base.join(d.arquivo);
     std::fs::rename(&parte, &arquivo).map_err(|e| Erro::io(&arquivo, e))?;
+    if p == Programa::Erethea {
+        return instalar_erethea(paths, d, base, &arquivo).await;
+    }
     let novo = base.join(format!("{}.novo", p.id()));
     let _ = std::fs::remove_dir_all(&novo);
     std::fs::create_dir_all(&novo).map_err(|e| Erro::io(&novo, e))?;
@@ -312,6 +342,38 @@ async fn instalar(paths: &Paths, d: &Download, base: &Path) -> Resultado<PathBuf
     Ok(exe)
 }
 
+/// A Erethea vem como instalador do Windows (Inno Setup): roda sem perguntas, só para esta pessoa e na
+/// pasta da Fornalha (onde a detecção procura). Uma versão antiga ali é atualizada pelo próprio instalador.
+async fn instalar_erethea(paths: &Paths, d: &Download, base: &Path, instalador: &Path) -> Resultado<PathBuf> {
+    let p = d.programa;
+    let destino = base.join(p.id());
+    registrar(paths, p, "instalando (sem perguntas, na pasta da Fornalha)");
+    let dir = format!("/DIR={}", destino.display());
+    let s = crate::externas::rodar(
+        instalador,
+        &["/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/NORESTART", &dir],
+        Duration::from_secs(30 * 60),
+        Some(base),
+    )
+    .await;
+    let _ = std::fs::remove_file(instalador);
+    let s = s.map_err(|e| Erro::novo("instalacao_falhou", format!("Não consegui abrir o instalador da Erethea: {}", e.mensagem)))?;
+    if !s.ok() {
+        return Err(Erro::novo("instalacao_falhou", format!("O instalador da Erethea falhou: {}", s.final_da_saida(3))));
+    }
+    let exe = executavel(paths, p);
+    if !exe.is_file() {
+        return Err(Erro::novo("download_estranho", format!("Depois de instalar, a Erethea não apareceu em {}.", exe.display())));
+    }
+    std::fs::write(
+        destino.join("fornalha-download.json"),
+        serde_json::to_string_pretty(&json!({"versao": d.versao, "url": d.url, "baixado_em": crate::util::agora_iso()}))
+            .unwrap_or_default(),
+    )
+    .ok();
+    Ok(exe)
+}
+
 fn trocar(de: &Path, para: &Path) -> Resultado<()> {
     if para.exists() {
         std::fs::remove_dir_all(para).map_err(|e| Erro::io(para, e))?;
@@ -349,15 +411,12 @@ async fn extrair(arquivo: &Path, destino: &Path) -> Resultado<()> {
 /// Começa o download em segundo plano (para a janela). O progresso aparece em `estado`.
 pub async fn baixar(paths: &Paths, p: Programa) -> Resultado<Value> {
     let d = download(p, cfg!(windows)).ok_or_else(|| Erro::novo("sem_download", format!("O {} não é baixado pela Fornalha.", p.nome())))?;
-    if marca(paths, p).is_file() {
+    let Ok(vez) = pegar_vez(paths, p) else {
         return Ok(json!({"iniciado": false, "ja_baixando": true}));
-    }
-    let base = pasta(paths);
-    std::fs::create_dir_all(&base).map_err(|e| Erro::io(&base, e))?;
-    std::fs::write(marca(paths, p), crate::util::agora_iso()).ok();
-    let paths = paths.clone();
+    };
+    let (paths, d2) = (paths.clone(), d.clone());
     tokio::spawn(async move {
-        let _ = baixar_e_esperar(&paths, p).await;
+        let _ = baixar_com_vez(&paths, &d2, vez).await;
     });
     Ok(json!({"iniciado": true, "versao": d.versao, "tamanho": d.tamanho}))
 }
@@ -380,7 +439,12 @@ mod testes {
                 }
             }
         }
-        assert!(download(Programa::Erethea, true).is_none());
+        // a Erethea: instalador público só para Windows, com o SHA-256 do "digest" da release
+        let e = download(Programa::Erethea, true).unwrap();
+        assert!(e.url.starts_with("https://github.com/kaikyolf29-hub/-Erethea-Engine/releases/download/v") && e.url.ends_with(e.arquivo));
+        assert!(e.url.contains(&format!("/v{}/", e.versao)), "a versão do endereço é a fixada: {e:?}");
+        assert!(matches!(e.soma, Soma::Sha256(h) if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())));
+        assert!(download(Programa::Erethea, false).is_none(), "no Linux ainda não há build público");
     }
 
     #[test]

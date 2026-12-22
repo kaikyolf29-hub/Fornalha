@@ -21,6 +21,11 @@ dirs.workspace = true
 base64.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 png = "0.18"
+# chave de ativação da Fase 5: só conferir a assinatura, aqui no PC (sem internet)
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -29,6 +34,10 @@ windows = { version = "0.61", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_SystemInformation",
 ] }
+
+[build-dependencies]
+# a correção de contato do Kimodo (C++) compilada para dentro do núcleo
+cc = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -86,7 +86,58 @@ pub struct Saida {
 
 /// Manda o fluxo (formato de API do ComfyUI), espera até `segundos` e baixa todas as saídas.
 pub async fn executar(porta: u16, fluxo: &Value, segundos: u64) -> Resultado<Vec<Saida>> {
+    executar_vigiado(porta, fluxo, segundos, None).await
+}
+
+/// O andamento que o ComfyUI escreve no registro (as barras do tqdm: "3/12 [05:10<…"): (passos feitos,
+/// total) da última barra.
+pub fn andamento_das_linhas(linhas: &[String]) -> Option<(u64, u64)> {
+    let mut ultimo = None;
+    for l in linhas {
+        for parte in l.split('|') {
+            let p = parte.trim_start();
+            let Some(fim) = p.find(" [") else { continue };
+            let Some((a, b)) = p[..fim].trim().split_once('/') else { continue };
+            if let (Ok(feitos), Ok(total)) = (a.trim().parse::<u64>(), b.trim().parse::<u64>()) {
+                if total > 0 && feitos <= total {
+                    ultimo = Some((feitos, total));
+                }
+            }
+        }
+    }
+    ultimo
+}
+
+async fn linhas_do_registro(c: &reqwest::Client, porta: u16) -> Vec<String> {
+    let v: Value = match c.get(url(porta, "/internal/logs/raw")).send().await {
+        Ok(r) => r.json().await.unwrap_or(Value::Null),
+        Err(_) => return vec![],
+    };
+    v["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["m"].as_str())
+        .flat_map(|m| m.split(['\r', '\n']))
+        .map(String::from)
+        .collect()
+}
+
+/// Solta os modelos e a memória do ComfyUI (o 3D no processador segura ~10 GB parado; num PC de 16 GB o
+/// Blender do Máximo não cabia junto — teste noturno de 28/11).
+pub async fn soltar_memoria(porta: u16) {
+    let _ = cliente(30).post(url(porta, "/free")).json(&json!({"unload_models": true, "free_memory": true})).send().await;
+}
+
+/// Como `executar`, com um vigia: se nenhum passo fechar em `primeiro_passo` (o 3D no processador que
+/// trava trocando memória com o disco), interrompe e explica, em vez de segurar a máquina por horas.
+pub async fn executar_vigiado(porta: u16, fluxo: &Value, segundos: u64, primeiro_passo: Option<Duration>) -> Resultado<Vec<Saida>> {
     let c = cliente(60);
+    // o registro do ComfyUI guarda só as últimas entradas (gira): compara pelo texto, não pela posição
+    let linhas_antes: std::collections::HashSet<String> =
+        if primeiro_passo.is_some() { linhas_do_registro(&c, porta).await.into_iter().collect() } else { Default::default() };
+    let mut andou = false;
+    let mut ultima_olhada = Instant::now();
     let r = c.post(url(porta, "/prompt")).json(&json!({"prompt": fluxo, "client_id": "fornalha"})).send().await.map_err(|e| {
         Erro::novo("comfyui_fora", format!("Não consegui falar com o ComfyUI em {}: {e}. Ele está aberto?", url(porta, "")))
     })?;
@@ -113,12 +164,41 @@ pub async fn executar(porta: u16, fluxo: &Value, segundos: u64) -> Resultado<Vec
             let _ = c.post(url(porta, "/interrupt")).send().await;
             return Err(Erro::novo("comfyui_demorou", format!("O ComfyUI não terminou em {segundos} s; o pedido foi interrompido.")));
         }
+        if let (Some(limite), false) = (primeiro_passo, andou) {
+            if ultima_olhada.elapsed() > Duration::from_secs(30) {
+                ultima_olhada = Instant::now();
+                let linhas = linhas_do_registro(&c, porta).await;
+                // sem registro para ler (ComfyUI antigo): sem como saber, o vigia não interrompe
+                let novas: Vec<String> = linhas.iter().filter(|l| !linhas_antes.contains(*l)).cloned().collect();
+                andou = linhas.is_empty() || andamento_das_linhas(&novas).is_some_and(|(f, _)| f >= 1);
+                if !andou && inicio.elapsed() > limite {
+                    let _ = c.post(url(porta, "/interrupt")).send().await;
+                    soltar_memoria(porta).await;
+                    let (_, livre) = crate::util::system_memory_mb();
+                    return Err(Erro::novo(
+                        "processador_lento_demais",
+                        format!(
+                            "O 3D pela IA no processador não fechou nem o 1º passo em {} min nesta máquina (no CI de 4 núcleos um \
+                             passo leva ~2 min). O mais provável é falta de memória livre (agora: {:.1} GB): o modelo precisa de \
+                             ~10 GB e o Windows passa a trocar com o disco. Feche a Erethea, o navegador e os modelos do Ignis e \
+                             peça de novo (ou na fila da noite), ou monte por peças, use a API ou uma placa NVIDIA.",
+                            limite.as_secs() / 60,
+                            livre as f64 / 1024.0
+                        ),
+                    ));
+                }
+            }
+        }
         let h: Value = match c.get(url(porta, &format!("/history/{id}"))).send().await {
             Ok(r) => r.json().await.unwrap_or(Value::Null),
             Err(_) => Value::Null,
         };
         if let Some(item) = h.get(id) {
             if item["status"]["status_str"] == "error" {
+                let interrompido = item["status"]["messages"].as_array().is_some_and(|m| m.iter().any(|x| x[0] == "execution_interrupted"));
+                if interrompido {
+                    return Err(Erro::novo("comfyui_interrompido", "O pedido foi interrompido (cancelado) no ComfyUI antes de terminar."));
+                }
                 let msg = item["status"]["messages"]
                     .as_array()
                     .and_then(|m| m.iter().find(|x| x[0] == "execution_error"))
@@ -268,11 +348,21 @@ pub fn fluxo_z_image(m: &ModeloImagem, prompt: &str, largura: u32, altura: u32, 
 }
 
 /// Imagem → imagem com o Z-Image Turbo (refino: a imagem enviada vira o ponto de partida; `denoise`
-/// perto de 0,5 mantém o desenho e acrescenta detalhe). A imagem é escalada para `lado` × `lado`.
-pub fn fluxo_z_image_de_imagem(m: &ModeloImagem, prompt: &str, imagem: &str, lado: u32, semente: u64, passos: u32, denoise: f64) -> Value {
-    let mut f = fluxo_z_image(m, prompt, lado, lado, semente, passos);
+/// perto de 0,5 mantém o desenho e acrescenta detalhe). A imagem é escalada para `largura` × `altura`.
+#[allow(clippy::too_many_arguments)]
+pub fn fluxo_z_image_de_imagem(
+    m: &ModeloImagem,
+    prompt: &str,
+    imagem: &str,
+    largura: u32,
+    altura: u32,
+    semente: u64,
+    passos: u32,
+    denoise: f64,
+) -> Value {
+    let mut f = fluxo_z_image(m, prompt, largura, altura, semente, passos);
     f["11"] = json!({"class_type": "LoadImage", "inputs": {"image": imagem}});
-    f["12"] = json!({"class_type": "ImageScale", "inputs": {"image": ["11", 0], "upscale_method": "lanczos", "width": lado, "height": lado,
+    f["12"] = json!({"class_type": "ImageScale", "inputs": {"image": ["11", 0], "upscale_method": "lanczos", "width": largura, "height": altura,
                      "crop": "center"}});
     f["7"] = json!({"class_type": "VAEEncode", "inputs": {"pixels": ["12", 0], "vae": ["3", 0]}});
     f["8"]["inputs"]["denoise"] = json!(denoise);
@@ -280,12 +370,14 @@ pub fn fluxo_z_image_de_imagem(m: &ModeloImagem, prompt: &str, imagem: &str, lad
 }
 
 /// Refina uma imagem no ComfyUI (Z-Image Turbo, imagem → imagem). Devolve o PNG e o resumo.
+#[allow(clippy::too_many_arguments)]
 pub async fn gerar_imagem_de_imagem(
     porta: u16,
     png: Vec<u8>,
     nome: &str,
     prompt: &str,
-    lado: u32,
+    largura: u32,
+    altura: u32,
     semente: u64,
     denoise: f64,
 ) -> Resultado<(Vec<u8>, Value)> {
@@ -293,7 +385,7 @@ pub async fn gerar_imagem_de_imagem(
         .await
         .ok_or_else(|| Erro::novo("comfyui_sem_modelo", "O ComfyUI está aberto, mas sem o Z-Image Turbo para refinar a imagem."))?;
     let enviada = enviar_imagem(porta, nome, png).await?;
-    let fluxo = fluxo_z_image_de_imagem(&m, prompt, &enviada, lado, semente, 8, denoise);
+    let fluxo = fluxo_z_image_de_imagem(&m, prompt, &enviada, largura, altura, semente, 8, denoise);
     let inicio = Instant::now();
     let saidas = executar(porta, &fluxo, 6 * 3600).await?;
     let png = saidas
@@ -301,7 +393,7 @@ pub async fn gerar_imagem_de_imagem(
         .find(|s| s.tipo == "images")
         .map(|s| s.bytes)
         .ok_or_else(|| Erro::novo("comfyui_recusou", "O refino não devolveu imagem."))?;
-    Ok((png, json!({"modelo": m, "segundos": inicio.elapsed().as_secs_f64(), "lado": lado, "denoise": denoise})))
+    Ok((png, json!({"modelo": m, "segundos": inicio.elapsed().as_secs_f64(), "largura": largura, "altura": altura, "denoise": denoise})))
 }
 
 /// Nós que um fluxo usa (para conferir antes de mandar).
@@ -426,13 +518,57 @@ pub fn pasta(paths: &crate::paths::Paths) -> std::path::PathBuf {
 
 /// O que o instalador gravou (`instalacao.json`): como abrir o ComfyUI.
 pub fn instalacao(paths: &crate::paths::Paths) -> Option<Value> {
-    let arq = pasta(paths).join("instalacao.json");
-    serde_json::from_str(&std::fs::read_to_string(arq).ok()?).ok()
+    instalacao_em(&pasta(paths))
+}
+
+fn instalacao_em(p: &std::path::Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(p.join("instalacao.json")).ok()?).ok()
+}
+
+/// ComfyUI só para o 3D pela IA no processador, ao lado do motor de imagem pelo Vulkan (placas sem CUDA
+/// nem ROCm, como a RX 580): a imagem continua rápida na placa e o TRELLIS.2 roda no processador (horas
+/// por modelo; bom para a fila da noite). Pasta e porta próprias, para um não apagar o outro.
+pub fn pasta_3d(paths: &crate::paths::Paths) -> std::path::PathBuf {
+    paths.data_dir.join("comfyui-3d")
+}
+
+pub fn instalacao_3d(paths: &crate::paths::Paths) -> Option<Value> {
+    instalacao_em(&pasta_3d(paths))
+}
+
+/// Porta do ComfyUI do 3D no processador: a do motor principal + 1.
+pub fn porta_3d(porta: u16) -> u16 {
+    porta.saturating_add(1)
+}
+
+/// Caminho do 3D pela IA quando o motor de imagem desta máquina é o Vulkan: ComfyUI no processador, só
+/// com os modelos do 3D (o de imagem já está no Vulkan).
+pub fn caminho_3d_no_processador(principal: &Caminho) -> Caminho {
+    Caminho {
+        backend: "cpu",
+        hsa: None,
+        modelos: "nenhum",
+        pouca_vram: false,
+        motivo: format!(
+            "{} — o 3D pela IA roda no processador, numa instalação à parte (horas por modelo: use a fila da noite)",
+            principal.motivo
+        ),
+        tres_d: true,
+    }
 }
 
 /// Situação da instalação, para a janela e o get_status.
 pub fn estado_instalacao(paths: &crate::paths::Paths) -> Value {
-    let p = pasta(paths);
+    estado_em(&pasta(paths))
+}
+
+/// Situação do ComfyUI do 3D no processador (só existe nas máquinas do motor Vulkan).
+pub fn estado_instalacao_3d(paths: &crate::paths::Paths) -> Value {
+    estado_em(&pasta_3d(paths))
+}
+
+fn estado_em(p: &std::path::Path) -> Value {
+    let p = p.to_path_buf();
     let log: Vec<String> = std::fs::read_to_string(p.join("instalacao.log"))
         .unwrap_or_default()
         .lines()
@@ -444,14 +580,33 @@ pub fn estado_instalacao(paths: &crate::paths::Paths) -> Value {
         .take(6)
         .rev()
         .collect();
-    json!({"instalado": instalacao(paths).is_some(), "instalando": p.join("instalando").is_file(), "pasta": p, "log": log,
-           "instalacao": instalacao(paths)})
+    // batida recente na marca (uma instalação cortada no meio não deixa a linha presa em "Instalando…")
+    let instalando = crate::vez::em_curso(&p.join("instalando"));
+    // o download em curso (arquivo, baixado, total), para a janela mostrar %, MB e velocidade
+    let andamento: Value = if instalando {
+        std::fs::read(p.join("andamento.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    let inst = instalacao_em(&p);
+    // instalado antes, mas o ambiente Python quebrou depois: a linha pede "Tentar de novo" (que conserta)
+    let quebrado = inst.as_ref().and_then(|i| i["python"].as_str()).is_some_and(|py| venv_quebrado(std::path::Path::new(py)));
+    let instalado = inst.is_some() && !quebrado;
+    // terminou sem instalar: a última linha do registro diz o motivo
+    let erro = if !instalando && quebrado {
+        Some("O ambiente Python desta instalação está quebrado: clique em Tentar de novo para consertar (os modelos ficam).".to_string())
+    } else {
+        (!instalando && !instalado).then(|| log.iter().rev().find(|l| l.contains("ERRO") || l.contains("falhou")).cloned()).flatten()
+    };
+    json!({"instalado": instalado, "instalando": instalando, "pasta": p, "log": log,
+           "instalacao": if instalado { inst } else { None }, "andamento": andamento, "erro": erro})
 }
 
 async fn comando_de_instalacao(
     paths: &crate::paths::Paths,
     c: &Caminho,
     porta: u16,
+    destino: std::path::PathBuf,
 ) -> Resultado<(tokio::process::Command, std::path::PathBuf)> {
     // o motor Vulkan só baixa arquivos: serve o Python que vem dentro do Blender; o ComfyUI cria um
     // ambiente próprio e precisa do Python do sistema
@@ -467,7 +622,6 @@ async fn comando_de_instalacao(
         )
     })?;
     let scripts = crate::workers::preparar_scripts(&paths.data_dir)?;
-    let destino = pasta(paths);
     std::fs::create_dir_all(&destino).map_err(|e| Erro::io(&destino, e))?;
     let mut cmd = tokio::process::Command::new(&python);
     cmd.arg(scripts.join("instalar_comfyui.py")).arg(&destino).arg(c.backend).args(["--modelos", c.modelos, "--porta", &porta.to_string()]);
@@ -485,7 +639,8 @@ async fn comando_de_instalacao(
 
 /// Instala aqui mesmo, mostrando o progresso no terminal (linha de comando).
 pub async fn instalar_e_esperar(paths: &crate::paths::Paths, c: &Caminho, porta: u16) -> Resultado<Value> {
-    let (mut cmd, destino) = comando_de_instalacao(paths, c, porta).await?;
+    let _vez = pegar_vez(&pasta(paths))?;
+    let (mut cmd, destino) = comando_de_instalacao(paths, c, porta, pasta(paths)).await?;
     let ok = cmd.status().await.map(|s| s.success()).unwrap_or(false);
     if !ok {
         return Err(Erro::novo(
@@ -498,30 +653,69 @@ pub async fn instalar_e_esperar(paths: &crate::paths::Paths, c: &Caminho, porta:
 
 /// Começa a instalação em segundo plano (vários GB). O progresso fica em `<pasta>/instalacao.log`.
 pub async fn instalar(paths: &crate::paths::Paths, c: &Caminho, porta: u16) -> Resultado<Value> {
-    let (mut cmd, destino) = comando_de_instalacao(paths, c, porta).await?;
+    instalar_em(paths, c, porta, pasta(paths)).await
+}
+
+/// O mesmo que `instalar_3d_no_processador`, esperando aqui (linha de comando).
+pub async fn instalar_3d_no_processador_e_esperar(paths: &crate::paths::Paths, principal: &Caminho, porta: u16) -> Resultado<Value> {
+    let _vez = pegar_vez(&pasta_3d(paths))?;
+    let (mut cmd, destino) = comando_de_instalacao(paths, &caminho_3d_no_processador(principal), porta_3d(porta), pasta_3d(paths)).await?;
+    if !cmd.status().await.map(|s| s.success()).unwrap_or(false) {
+        return Err(Erro::novo(
+            "instalacao_falhou",
+            format!("A instalação do 3D no processador falhou: veja {}", destino.join("instalacao.log").display()),
+        ));
+    }
+    Ok(estado_instalacao_3d(paths))
+}
+
+/// Instala o ComfyUI do 3D no processador ao lado do motor Vulkan (pasta e porta próprias).
+pub async fn instalar_3d_no_processador(paths: &crate::paths::Paths, principal: &Caminho, porta: u16) -> Resultado<Value> {
+    instalar_em(paths, &caminho_3d_no_processador(principal), porta_3d(porta), pasta_3d(paths)).await
+}
+
+/// Uma instalação por pasta: o segundo clique não abre outro instalador por cima (antes os dois `git`
+/// brigavam: "Cannot fast-forward to multiple branches", código 128).
+fn pegar_vez(pasta_destino: &std::path::Path) -> Resultado<crate::vez::Vez> {
+    crate::vez::Vez::pegar(&pasta_destino.join("instalando"))
+        .ok_or_else(|| Erro::novo("ja_instalando", "Já tem uma instalação em andamento nesta pasta: espere ela terminar."))
+}
+
+async fn instalar_em(paths: &crate::paths::Paths, c: &Caminho, porta: u16, pasta_destino: std::path::PathBuf) -> Resultado<Value> {
+    let Some(vez) = crate::vez::Vez::pegar(&pasta_destino.join("instalando")) else {
+        return Ok(json!({"iniciado": false, "ja_instalando": true, "log": pasta_destino.join("instalacao.log")}));
+    };
+    let (mut cmd, destino) = comando_de_instalacao(paths, c, porta, pasta_destino).await?;
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut filho = cmd.spawn().map_err(|e| Erro::novo("instalacao_falhou", format!("Não consegui abrir o instalador do ComfyUI: {e}")))?;
-    std::fs::write(destino.join("instalando"), crate::util::agora_iso()).ok();
-    let marca = destino.join("instalando");
     tokio::spawn(async move {
         let _ = filho.wait().await;
-        let _ = std::fs::remove_file(marca);
+        drop(vez);
     });
     Ok(json!({"iniciado": true, "caminho": c, "log": destino.join("instalacao.log")}))
 }
 
 /// Abre o ComfyUI instalado pela Fornalha (se ainda não estiver aberto) e espera ele responder.
 pub async fn abrir(paths: &crate::paths::Paths, porta: u16) -> Resultado<EstadoComfy> {
+    abrir_em(&pasta(paths), porta).await
+}
+
+/// Abre o ComfyUI do 3D no processador (na porta dele) e espera responder.
+pub async fn abrir_3d(paths: &crate::paths::Paths, porta: u16) -> Resultado<EstadoComfy> {
+    abrir_em(&pasta_3d(paths), porta_3d(porta)).await
+}
+
+async fn abrir_em(pasta_comfy: &std::path::Path, porta: u16) -> Resultado<EstadoComfy> {
     let e = consultar(porta).await;
     if e.conectado {
         return Ok(e);
     }
-    let inst =
-        instalacao(paths).ok_or_else(|| Erro::novo("comfyui_ausente", "O ComfyUI não está instalado (Máquina → ComfyUI → Instalar)."))?;
+    let inst = instalacao_em(pasta_comfy)
+        .ok_or_else(|| Erro::novo("comfyui_ausente", "O ComfyUI não está instalado (Máquina → ComfyUI → Instalar)."))?;
     if inst["motor"] == "sdcpp" {
         return Err(Erro::novo(
             "motor_vulkan",
@@ -530,28 +724,35 @@ pub async fn abrir(paths: &crate::paths::Paths, porta: u16) -> Resultado<EstadoC
     }
     let python = inst["python"].as_str().unwrap_or_default();
     let dir = inst["pasta_comfyui"].as_str().unwrap_or_default();
+    if venv_quebrado(std::path::Path::new(python)) {
+        return Err(Erro::novo(
+            "comfyui_quebrado",
+            "O ambiente Python do ComfyUI está quebrado (sem o pyvenv.cfg ou sem o Python). Em Máquina, clique em Instalar de novo: a Fornalha conserta sozinha e guarda os modelos já baixados.",
+        ));
+    }
     let mut args: Vec<String> = inst["argumentos"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(String::from)).collect();
     if let Some(i) = args.iter().position(|a| a == "--port") {
         if let Some(v) = args.get_mut(i + 1) {
             *v = porta.to_string();
         }
     }
-    let log = std::fs::File::create(pasta(paths).join("comfyui.log")).map_err(|e| Erro::io(&pasta(paths), e))?;
+    let log = std::fs::File::create(pasta_comfy.join("comfyui.log")).map_err(|e| Erro::io(pasta_comfy, e))?;
     let mut cmd = tokio::process::Command::new(python);
     cmd.args(&args)
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
-        .stdout(log.try_clone().map_err(|e| Erro::io(&pasta(paths), e))?)
-        .stderr(log);
+        .stdout(log.try_clone().map_err(|e| Erro::io(pasta_comfy, e))?)
+        .stderr(log)
+        // sem isso o Python guarda a saída num buffer e o comfyui.log do 3D fica vazio por horas (teste de 28/11)
+        .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     for (k, v) in inst["ambiente"].as_object().into_iter().flatten() {
         if let Some(v) = v.as_str() {
             cmd.env(k, v);
         }
     }
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    // sem placa ele faz a conta toda no processador: prioridade baixa (e metade dos núcleos no modo "metade")
+    crate::util::processo_pesado(&mut cmd);
     cmd.kill_on_drop(false);
     cmd.spawn().map_err(|e| Erro::novo("comfyui_fora", format!("Não consegui abrir o ComfyUI: {e}")))?;
     let inicio = Instant::now();
@@ -563,6 +764,16 @@ pub async fn abrir(paths: &crate::paths::Paths, porta: u16) -> Resultado<EstadoC
         }
     }
     Err(Erro::novo("comfyui_fora", "O ComfyUI não respondeu em 3 minutos depois de aberto (veja comfyui.log na pasta dele)."))
+}
+
+/// O venv que a Fornalha criou ficou sem o `pyvenv.cfg` ou sem o Python (pasta apagada pela metade
+/// com o python.exe preso, Python do sistema trocado): abrir daria "No pyvenv.cfg file".
+pub fn venv_quebrado(python: &std::path::Path) -> bool {
+    let Some(venv) = python.parent().and_then(|p| p.parent()) else { return false };
+    if venv.file_name().and_then(|n| n.to_str()) != Some("venv") {
+        return false; // Python que não é de um venv da Fornalha: não julga
+    }
+    !python.is_file() || !venv.join("pyvenv.cfg").is_file()
 }
 
 // ------------------------------------------------------------------ 3D pela IA (TRELLIS.2)
@@ -620,7 +831,9 @@ pub fn trocar_valor(api: &mut Value, tipo: &str, de: &Value, para: Value) -> usi
 
 /// O fluxo do TRELLIS.2 pronto para a API: ramo do TRELLIS.2 (não o Pixal3D), nossa imagem, nossos
 /// arquivos e, no processador, tamanhos menores (horas em vez de dias).
-pub fn fluxo_trellis2(object_info: &Value, imagem: &str, processador: bool, semente: u64) -> Resultado<Value> {
+/// `reduzido`: no processador, tamanhos menores (2 a 4 h em vez de uma noite inteira). No nível Máximo a
+/// Fornalha manda o fluxo inteiro mesmo no processador: a pessoa escolheu esperar pela qualidade.
+pub fn fluxo_trellis2(object_info: &Value, imagem: &str, reduzido: bool, semente: u64) -> Resultado<Value> {
     let ui: Value =
         serde_json::from_str(FLUXO_TRELLIS2).map_err(|e| Erro::novo("comfyui_fluxo", format!("Fluxo 3D embutido inválido: {e}")))?;
     let mut api = crate::comfyui_ui::para_api(&ui, object_info)?;
@@ -642,17 +855,53 @@ pub fn fluxo_trellis2(object_info: &Value, imagem: &str, processador: bool, seme
             no["inputs"]["seed"] = json!(semente);
         }
     }
-    if processador {
+    if reduzido {
         trocar_valor(&mut api, "Trellis2UpsampleStage", &json!(1536), json!(1024));
         trocar_valor(&mut api, "PrimitiveInt", &json!(4096), json!(2048));
         trocar_valor(&mut api, "DecimateMesh", &json!(700000), json!(200000));
         trocar_valor(&mut api, "RemeshMesh", &json!(768), json!(512));
+        menos_passos(&mut api);
     }
     Ok(api)
 }
 
+/// Passos de cada estágio no fluxo reduzido (processador). Medido no CI de 27/11 (4 núcleos): a espada
+/// (fina) sai em 29 min, mas no baú o refino da forma a 1024 levou 24 min por passo (12 passos = 4,8 h) e a
+/// casa gastou 1 h 54 só na forma básica. O refino não desce de 1024 (mínimo do nó), então o que dá para
+/// cortar são os passos: forma básica 20 → 14, refino da forma 12 → 8 e textura 12 → 8 (a textura é refeita
+/// depois pelas quatro vistas). A estrutura (rápida) fica com os 12.
+const PASSOS_REDUZIDOS: [(&str, u64); 3] = [("Trellis2ShapeStage", 14), ("Trellis2UpsampleStage", 8), ("Trellis2TextureStage", 8)];
+
+fn menos_passos(api: &mut Value) -> usize {
+    let tipos: std::collections::HashMap<String, String> =
+        api.as_object().into_iter().flatten().map(|(id, no)| (id.clone(), no["class_type"].as_str().unwrap_or("").to_string())).collect();
+    let mut n = 0;
+    for no in api.as_object_mut().into_iter().flat_map(|m| m.values_mut()) {
+        if no["class_type"] != "KSampler" {
+            continue;
+        }
+        // o estágio é o nó que manda o latente (ou o modelo) para este KSampler
+        let de = |chave: &str| no["inputs"][chave][0].as_str().and_then(|id| tipos.get(id)).cloned().unwrap_or_default();
+        let fontes = [de("latent_image"), de("positive"), de("model")];
+        if let Some((_, passos)) = PASSOS_REDUZIDOS.iter().find(|(t, _)| fontes.iter().any(|f| f == t)) {
+            if no["inputs"]["steps"].as_u64().is_some_and(|atual| atual > *passos) {
+                no["inputs"]["steps"] = json!(passos);
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Memória livre que o 3D pela IA no processador precisa para não trocar com o disco (o processo chega a
+/// ~10,5 GB comprometidos; teste noturno de 28/11 no PC de 16 GB).
+pub const MEMORIA_MINIMA_3D_MB: u64 = 9 * 1024;
+/// Se nenhum passo fechar nesse tempo, o 3D no processador desiste (no CI de 4 núcleos o 1º passo de cada
+/// estágio leva ~1,5 a 2 min; no PC do criador, trocando com o disco, passou de 100 min).
+pub const PRIMEIRO_PASSO_MAX_S: u64 = 30 * 60;
+
 /// Imagem → malha texturizada (.glb) pelo TRELLIS.2 no ComfyUI aberto. No processador pode levar horas.
-pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segundos: u64) -> Resultado<(Vec<u8>, Value)> {
+pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segundos: u64, completo: bool) -> Resultado<(Vec<u8>, Value)> {
     let e = consultar(porta).await;
     if !e.conectado {
         return Err(Erro::novo("comfyui_fora", "O ComfyUI não está aberto."));
@@ -666,10 +915,33 @@ pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segund
         .json()
         .await
         .map_err(|e| Erro::novo("comfyui_recusou", format!("Lista de nós do ComfyUI ilegível: {e}")))?;
+    if processador {
+        // o 3D no processador segura ~10 GB: solta o que sobrou do pedido anterior e confere a memória livre
+        soltar_memoria(porta).await;
+        let (total, livre) = crate::util::system_memory_mb();
+        if total > 0 && livre < MEMORIA_MINIMA_3D_MB {
+            return Err(Erro::novo(
+                "memoria_insuficiente",
+                format!(
+                    "O 3D pela IA no processador precisa de ~{} GB de memória livre e agora há {:.1} GB (de {:.0} GB). \
+                     Com menos, o Windows troca com o disco e um passo que leva 2 min passa de 1 h. Feche a Erethea, o \
+                     navegador e os modelos do Ignis e peça de novo (ou deixe na fila da noite).",
+                    MEMORIA_MINIMA_3D_MB / 1024,
+                    livre as f64 / 1024.0,
+                    total as f64 / 1024.0
+                ),
+            ));
+        }
+    }
     let imagem = enviar_imagem(porta, nome, png).await?;
-    let fluxo = fluxo_trellis2(&info, &imagem, processador, semente)?;
+    let fluxo = fluxo_trellis2(&info, &imagem, processador && !completo, semente)?;
     let inicio = Instant::now();
-    let saidas = executar(porta, &fluxo, segundos).await?;
+    let vigia = processador.then(|| Duration::from_secs(PRIMEIRO_PASSO_MAX_S));
+    let r = executar_vigiado(porta, &fluxo, segundos, vigia).await;
+    if processador {
+        soltar_memoria(porta).await; // o Blender que vem depois (quatro vistas, limpeza) precisa da memória
+    }
+    let saidas = r?;
     let glb = saidas.iter().find(|s| s.nome.to_lowercase().ends_with(".glb")).ok_or_else(|| {
         Erro::novo(
             "comfyui_recusou",
@@ -678,7 +950,7 @@ pub async fn gerar_3d(porta: u16, png: Vec<u8>, nome: &str, semente: u64, segund
     })?;
     Ok((
         glb.bytes.clone(),
-        json!({"modelo": "trellis2-comfyui", "segundos": inicio.elapsed().as_secs_f64(), "processador": processador, "nos": fluxo.as_object().map(|m| m.len()),
+        json!({"modelo": "trellis2-comfyui", "segundos": inicio.elapsed().as_secs_f64(), "processador": processador, "tamanho_completo": !processador || completo, "nos": fluxo.as_object().map(|m| m.len()),
                "dispositivos": e.dispositivos}),
     ))
 }
@@ -810,7 +1082,7 @@ pub async fn gerar_imagem_vulkan(
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let inicio = Instant::now();
     // no processador (sem Vulkan) uma imagem grande pode levar muitos minutos: margem larga
-    let r = crate::externas::rodar(&m.sd_cli, &refs, Duration::from_secs(90 * 60), m.sd_cli.parent()).await?;
+    let r = crate::externas::rodar_pesado(&m.sd_cli, &refs, Duration::from_secs(90 * 60), m.sd_cli.parent(), &[]).await?;
     let png = std::fs::read(&saida).map_err(|_| {
         Erro::novo("vulkan_falhou", format!("O motor Vulkan não gerou a imagem. Final da saída:\n{}", r.final_da_saida(25)))
     })?;
@@ -846,8 +1118,101 @@ mod testes {
         println!("{}", serde_json::to_string_pretty(&f).unwrap());
     }
 
+    #[test]
+    fn andamento_le_a_barra_do_tqdm() {
+        let l = |s: &str| s.to_string();
+        assert_eq!(andamento_das_linhas(&[l("got prompt"), l("  0%|          | 0/12 [00:00<?, ?it/s]")]), Some((0, 12)));
+        assert_eq!(
+            andamento_das_linhas(&[l("  0%|          | 0/12 [00:00<?, ?it/s]"), l("  8%|▊         | 1/12 [01:44<19:05, 104.12s/it]")]),
+            Some((1, 12))
+        );
+        assert_eq!(andamento_das_linhas(&[l("Prompt executed in 00:50:27"), l("2026-11-28 sem barra")]), None);
+    }
+
+    #[test]
+    fn fluxo_reduzido_corta_os_passos_dos_estagios_caros() {
+        // como o fluxo fica na API: a estrutura (vazia → 12 passos), a forma (20), o refino (12) e a textura (12)
+        let mut api = json!({
+            "87": {"class_type": "EmptyTrellis2LatentStructure", "inputs": {}},
+            "3": {"class_type": "KSampler", "inputs": {"latent_image": ["87", 0], "steps": 12}},
+            "91": {"class_type": "Trellis2ShapeStage", "inputs": {}},
+            "18": {"class_type": "KSampler", "inputs": {"latent_image": ["91", 1], "positive": ["91", 0], "steps": 20}},
+            "94": {"class_type": "Trellis2UpsampleStage", "inputs": {}},
+            "23": {"class_type": "KSampler", "inputs": {"latent_image": ["94", 1], "steps": 12}},
+            "98": {"class_type": "Trellis2TextureStage", "inputs": {}},
+            "12": {"class_type": "KSampler", "inputs": {"latent_image": ["98", 1], "steps": 12}}
+        });
+        assert_eq!(menos_passos(&mut api), 3);
+        assert_eq!(api["3"]["inputs"]["steps"], 12, "a estrutura fica");
+        assert_eq!(api["18"]["inputs"]["steps"], 14);
+        assert_eq!(api["23"]["inputs"]["steps"], 8);
+        assert_eq!(api["12"]["inputs"]["steps"], 8);
+        assert_eq!(menos_passos(&mut api), 0, "não corta duas vezes");
+    }
+
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    /// RX 580 (motor de imagem pelo Vulkan): o 3D pela IA vai para um ComfyUI no processador em pasta e
+    /// porta próprias, sem apagar o motor Vulkan (antes os dois disputavam a mesma instalacao.json).
+    #[test]
+    fn tres_d_no_processador_fica_ao_lado_do_vulkan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths::under(tmp.path());
+        let vulkan =
+            Caminho { backend: "vulkan", hsa: None, modelos: "gguf", pouca_vram: true, motivo: "AMD Radeon RX 580".into(), tres_d: false };
+        let c = caminho_3d_no_processador(&vulkan);
+        assert_eq!((c.backend, c.modelos, c.tres_d, c.pouca_vram), ("cpu", "nenhum", true, false));
+        assert!(c.motivo.contains("RX 580") && c.motivo.contains("processador"));
+        assert_ne!(pasta(&paths), pasta_3d(&paths));
+        assert_eq!(porta_3d(PORTA_PADRAO), PORTA_PADRAO + 1);
+        // as duas instalações convivem e cada uma lê a sua
+        std::fs::create_dir_all(pasta(&paths)).unwrap();
+        std::fs::create_dir_all(pasta_3d(&paths)).unwrap();
+        std::fs::write(pasta(&paths).join("instalacao.json"), r#"{"motor":"sdcpp"}"#).unwrap();
+        std::fs::write(pasta_3d(&paths).join("instalacao.json"), r#"{"motor":"comfyui","modelos":["trellis_2_int8_convrot.safetensors"]}"#)
+            .unwrap();
+        assert_eq!(instalacao(&paths).unwrap()["motor"], "sdcpp");
+        assert_eq!(instalacao_3d(&paths).unwrap()["motor"], "comfyui");
+        assert_eq!(estado_instalacao_3d(&paths)["instalado"], true);
+        assert_eq!(estado_instalacao(&paths)["instalacao"]["motor"], "sdcpp");
+    }
+
+    /// Atualizar não pode deixar "Instalado ✓" num ComfyUI que não abre: o venv sem pyvenv.cfg (erro do
+    /// PC do criador na 0.1.4) vira "Tentar de novo", que conserta sem apagar os modelos.
+    #[test]
+    fn venv_sem_pyvenv_cfg_aparece_como_quebrado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::paths::Paths::under(tmp.path());
+        let p3 = pasta_3d(&paths);
+        let bin = p3.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
+        std::fs::create_dir_all(&bin).unwrap();
+        let python = bin.join(if cfg!(windows) { "python.exe" } else { "python" });
+        std::fs::write(&python, "").unwrap();
+        std::fs::write(p3.join("venv").join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        let inst = json!({"motor": "comfyui", "python": python, "pasta_comfyui": p3.join("ComfyUI"), "argumentos": ["main.py"]});
+        std::fs::write(p3.join("instalacao.json"), inst.to_string()).unwrap();
+        assert!(!venv_quebrado(&python));
+        assert_eq!(estado_instalacao_3d(&paths)["instalado"], true);
+        std::fs::remove_file(p3.join("venv").join("pyvenv.cfg")).unwrap();
+        assert!(venv_quebrado(&python));
+        let e = estado_instalacao_3d(&paths);
+        assert_eq!(e["instalado"], false);
+        assert!(e["erro"].as_str().unwrap().contains("Tentar de novo"), "{e}");
+        // Python que não é de um venv da Fornalha (CI, sistema): não julga
+        assert!(!venv_quebrado(std::path::Path::new("/usr/bin/python3")));
+    }
+
+    #[tokio::test]
+    async fn abrir_com_venv_quebrado_explica_em_portugues() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("comfyui-3d");
+        let python = p.join("venv").join(if cfg!(windows) { "Scripts" } else { "bin" }).join("python");
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(p.join("instalacao.json"), json!({"motor": "comfyui", "python": python}).to_string()).unwrap();
+        let e = abrir_em(&p, 1).await.unwrap_err();
+        assert_eq!(e.codigo, "comfyui_quebrado", "{}", e.mensagem);
     }
 
     #[test]
@@ -966,7 +1331,7 @@ mod testes {
             difusao_gguf: false,
             texto_gguf: false,
         };
-        let f = fluxo_z_image_de_imagem(&m, "cabeça", "cabeca.png", 1024, 7, 8, 0.5);
+        let f = fluxo_z_image_de_imagem(&m, "cabeça", "cabeca.png", 1024, 1024, 7, 8, 0.5);
         let nos = nos_do_fluxo(&f);
         assert!(nos.contains("LoadImage") && nos.contains("ImageScale") && nos.contains("VAEEncode"), "{nos:?}");
         assert!(!nos.contains("EmptySD3LatentImage"));

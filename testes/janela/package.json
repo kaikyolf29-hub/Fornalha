@@ -1,0 +1,12 @@
+{
+  "name": "fornalha-teste-janela",
+  "private": true,
+  "type": "module",
+  "description": "Teste da janela da Fornalha no navegador (Chromium): cada estação em larguras pequenas, sem texto espremido",
+  "scripts": {
+    "teste": "node teste.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

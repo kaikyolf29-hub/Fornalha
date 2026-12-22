@@ -14,7 +14,7 @@ e uma API e servidor MCP para o Claude Code, o Codex ou qualquer agente.</p>
 
 ## Onde está
 **Fases 0 a 4 do Plano 1**, testadas sem placa de vídeo e com as gerações de verdade rodando no CI do
-Windows e do Linux (Blender 5.2.4 e Godot 4.6.1): personagem com esqueleto e animações, armas,
+Windows e do Linux (Blender 5.3.0 e Godot 4.6.1): personagem com esqueleto e animações, armas,
 objetos, mundo, efeitos, música, código do jogo, cenas montadas na engine e o jogo testado sozinho.
 Veja [ESTADO.md](ESTADO.md) para o que foi provado e o que falta provar.
 
@@ -25,7 +25,7 @@ Veja [ESTADO.md](ESTADO.md) para o que foi provado e o que falta provar.
 | 2 · Mundo, armas e estilo | Blockout pela bíblia, armas na mão, objetos com colisão, checagem do guia visual | pronta (forma e conteúdo esperam a visão do Ignis) |
 | 3 · Áudio | Efeitos por evento, música por área, dublagem pt-BR e boca | pronta |
 | 4 · Agente completo | Pedido livre pelo cérebro no Ignis, fila da noite, "crie um inimigo novo" testado na engine | pronta |
-| 5 · Venda | Trailer, chave de ativação, atualização privada | quando o criador pedir |
+| 5 · Venda | Teste de 14 dias, chave de ativação, site e loja, atualização privada | montada (falta o criador ligar as contas e dar o "pode") |
 
 ## O que ela gera
 | Pedido | Quem faz (sem placa) | Quem faz (com NVIDIA, se instalado) |
@@ -59,9 +59,12 @@ Codex: `codex mcp add fornalha -- "<caminho do fornalha.exe>" --mcp`. A janela, 
 
 São 33 ferramentas: as da base (`get_status`, `create_project`, `update_project`, `choose_model`, `record_receipt`, `check_licenses`, `export_credits`…) e as de geração e teste da tabela acima. Peça em português, por exemplo: *"crie um inimigo novo, um orc com martelo, e teste no jogo"*.
 
-## Baixar (versões de teste)
-Ainda não há versão oficial (a venda é da Fase 5). Cada mudança gera instaladores de teste em
-**[Actions → Instaladores](https://github.com/kaikyolf29-hub/Fornalha/actions/workflows/instaladores.yml)**: abra a execução mais recente com ✓ e baixe em *Artifacts* (`fornalha-windows`, `fornalha-linux`).
+## Baixar
+O instalador pronto é baixado pelo site da Fornalha 3D (versão de teste de 14 dias com tudo liberado; depois, a
+chave de ativação de quem comprou). Ele **não** sai mais como artefato do GitHub: o CI manda cada compilação para
+um armazenamento privado e a loja só entrega a versão que o criador publicar. Como funciona a venda:
+[docs/VENDA_PASSO_A_PASSO.md](docs/VENDA_PASSO_A_PASSO.md). Licenças das bibliotecas que vão dentro do
+instalador: `app/ui/licencas-de-terceiros.html` (gerada por `scripts/avisos/gerar.sh`).
 
 ## Para desenvolver
 Requisitos: Rust estável e Node 22; para as gerações, Blender 5.2 e Godot 4.6 (ou a Erethea). No Linux, também

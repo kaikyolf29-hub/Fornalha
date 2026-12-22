@@ -16,13 +16,19 @@ import shutil
 import subprocess
 import sys
 import time
-import hashlib
-import urllib.request
 import zipfile
+
+import instalacao_segura as seguro
 
 WINDOWS = platform.system() == "Windows"
 COMFYUI = "https://github.com/Comfy-Org/ComfyUI.git"
 GGUF = "https://github.com/city96/ComfyUI-GGUF.git"
+# Versões fixas, provadas no CI (comfyui.yml e comfyui-3d.yml, TRELLIS.2 no processador em 28/11/2026).
+# Nunca `git pull` sem versão: em 02/12/2026 o pull trouxe a 0.47.0 com o requirements.txt mudado e a
+# instalação do 3D quebrou no PC do criador. Para subir de versão: troque aqui e deixe o CI provar.
+COMFYUI_VERSAO = "v0.46.0"
+TORCH_CPU = ["torch==2.15.0", "torchvision", "torchaudio"]  # a do CI de 28/11/2026 (TRELLIS.2 no processador)
+GGUF_VERSAO = "6ea2651"
 INDICE = {
     "nvidia": "https://download.pytorch.org/whl/cu128",
     "rocm": "https://download.pytorch.org/whl/rocm6.4",
@@ -88,6 +94,13 @@ class Instalador:
         self.log.write(linha + "\n")
         self.log.flush()
 
+    def andamento(self, nome, baixado, total):
+        try:
+            with open(os.path.join(self.pasta, "andamento.json"), "w", encoding="utf-8") as f:
+                json.dump({"arquivo": nome, "baixado": baixado, "total": total, "agora": time.time()}, f)
+        except OSError:
+            pass
+
     def rodar(self, cmd, cwd=None):
         self.etapa("$ " + " ".join(cmd))
         p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
@@ -101,49 +114,25 @@ class Instalador:
     def pip(self, *args):
         self.rodar([self.python, "-m", "pip", "install", *args])
 
-    def clonar(self, url, destino):
-        if os.path.isdir(os.path.join(destino, ".git")):
-            self.rodar(["git", "-C", destino, "pull", "--ff-only"])
-        elif os.path.isdir(destino) and os.listdir(destino):
-            # pasta já com modelos (guardados de antes): baixa o código por cima, sem apagar os modelos
-            self.rodar(["git", "init", "-q", destino])
-            self.rodar(["git", "-C", destino, "remote", "add", "origin", url])
-            self.rodar(["git", "-C", destino, "fetch", "--depth", "1", "origin", "HEAD"])
-            self.rodar(["git", "-C", destino, "checkout", "-f", "FETCH_HEAD"])
-        else:
-            self.rodar(["git", "clone", "--depth", "1", url, destino])
-        return subprocess.run(["git", "-C", destino, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    def clonar(self, url, destino, versao):
+        return seguro.git_fixo(self.rodar, url, destino, versao)
 
-    def baixar(self, pasta, nome, url, destino=None):
+    def baixar(self, pasta, nome, url, destino=None, sha256=None, e_zip=False):
         destino = destino or os.path.join(self.repo, "models", pasta, nome)
-        if os.path.isfile(destino) and os.path.getsize(destino) > 0:
+        if seguro.ja_baixado(destino, url, sha256=sha256, e_zip=e_zip):
             self.etapa(f"já baixado: {pasta}/{nome}")
             return destino
-        os.makedirs(os.path.dirname(destino), exist_ok=True)
-        parte = destino + ".parte"
         self.etapa(f"baixando {pasta}/{nome}")
-        pedido = urllib.request.Request(url, headers={"User-Agent": "Fornalha"})
-        for tentativa in range(5):
-            try:
-                with urllib.request.urlopen(pedido, timeout=120) as r, open(parte, "wb") as f:
-                    total = int(r.headers.get("Content-Length") or 0)
-                    feito, ultimo = 0, 0.0
-                    while True:
-                        bloco = r.read(1 << 20)
-                        if not bloco:
-                            break
-                        f.write(bloco)
-                        feito += len(bloco)
-                        if time.time() - ultimo > 10:
-                            ultimo = time.time()
-                            pct = f"{100 * feito / total:.0f}%" if total else f"{feito >> 20} MB"
-                            self.etapa(f"  {nome}: {pct}")
-                os.replace(parte, destino)
-                return destino
-            except Exception as e:  # rede instável: tenta de novo
-                self.etapa(f"  falha no download ({e}); tentativa {tentativa + 2} de 5")
-                time.sleep(10 * (tentativa + 1))
-        raise RuntimeError(f"não consegui baixar {nome}")
+        ultimo = [0.0]
+
+        def andamento(arquivo, feito, total):
+            # a janela lê e mostra a porcentagem, os MB e a velocidade (pedido de 28/11)
+            self.andamento(nome, feito, total)
+            if time.time() - ultimo[0] > 10:
+                ultimo[0] = time.time()
+                self.etapa(f"  {nome}: {100 * feito / total:.0f}%" if total else f"  {nome}: {feito >> 20} MB")
+
+        return seguro.baixar_arquivo(url, destino, andamento=andamento, etapa=self.etapa, sha256=sha256, e_zip=e_zip)
 
     def instalar_sdcpp(self, modelos, pouca_vram=False):
         """Motor Vulkan: só o executável do stable-diffusion.cpp (sem Python, sem PyTorch) e os modelos."""
@@ -159,16 +148,7 @@ class Instalador:
         if atual != SDCPP_VERSAO or not os.path.isfile(exe):
             url = f"https://github.com/leejet/stable-diffusion.cpp/releases/download/{SDCPP_VERSAO}/{arquivo}"
             zip_local = os.path.join(self.pasta, arquivo)
-            if os.path.isfile(zip_local):
-                os.remove(zip_local)
-            self.baixar("", arquivo, url, destino=zip_local)
-            h = hashlib.sha256()
-            with open(zip_local, "rb") as f:
-                for bloco in iter(lambda: f.read(1 << 20), b""):
-                    h.update(bloco)
-            if h.hexdigest() != sha:
-                os.remove(zip_local)
-                raise RuntimeError(f"o arquivo do stable-diffusion.cpp não confere (SHA-256 {h.hexdigest()})")
+            self.baixar("", arquivo, url, destino=zip_local, sha256=sha, e_zip=True)
             if os.path.isdir(destino):
                 shutil.rmtree(destino)
             with zipfile.ZipFile(zip_local) as z:
@@ -177,7 +157,9 @@ class Instalador:
                     if not alvo.startswith(os.path.realpath(destino) + os.sep):
                         raise RuntimeError(f"caminho suspeito dentro do zip: {nome}")
                 z.extractall(destino)
-            os.remove(zip_local)
+            for resto in (zip_local, zip_local + ".conferido"):
+                if os.path.isfile(resto):
+                    os.remove(resto)
             if not WINDOWS:
                 for nome in ("sd-cli", "sd-server"):
                     c = os.path.join(destino, nome)
@@ -211,13 +193,17 @@ class Instalador:
             return self.instalar_sdcpp(modelos, pouca_vram)
         if shutil.which("git") is None:
             raise RuntimeError("precisa do Git instalado (git-scm.com)")
-        self.etapa(f"ComfyUI para {self.backend} em {self.pasta}")
-        commit = self.clonar(COMFYUI, self.repo)
-        commit_gguf = self.clonar(GGUF, os.path.join(self.repo, "custom_nodes", "ComfyUI-GGUF"))
-        if not os.path.isfile(self.python):
-            self.rodar([sys.executable, "-m", "venv", self.venv])
+        self.etapa(f"ComfyUI {COMFYUI_VERSAO} para {self.backend} em {self.pasta}")
+        commit = self.clonar(COMFYUI, self.repo, COMFYUI_VERSAO)
+        commit_gguf = self.clonar(GGUF, os.path.join(self.repo, "custom_nodes", "ComfyUI-GGUF"), GGUF_VERSAO)
+        # o venv das versões antigas pode ter ficado quebrado (sem pyvenv.cfg, Python desinstalado):
+        # confere e cria de novo em vez de só reaproveitar
+        self.python = seguro.preparar_venv(self.venv, self.rodar, self.etapa)
         self.pip("--upgrade", "pip")
-        self.pip("torch", "torchvision", "torchaudio", "--index-url", INDICE[self.backend])
+        # no processador (3D pela IA na RX 580) o PyTorch fica na versão provada no CI; nas placas o
+        # índice de cada uma decide (nem toda versão sai para todo ROCm/CUDA)
+        torch = TORCH_CPU if self.backend == "cpu" else ["torch", "torchvision", "torchaudio"]
+        self.pip(*torch, "--index-url", INDICE[self.backend])
         self.pip("-r", os.path.join(self.repo, "requirements.txt"))
         self.pip("-r", os.path.join(self.repo, "custom_nodes", "ComfyUI-GGUF", "requirements.txt"))
         baixados = [self.baixar(*m) for m in MODELOS[modelos]]
@@ -236,6 +222,7 @@ class Instalador:
             "argumentos": args,
             "ambiente": env,
             "porta": porta,
+            "comfyui_versao": COMFYUI_VERSAO,
             "comfyui_commit": commit,
             "comfyui_gguf_commit": commit_gguf,
             "modelos": [os.path.relpath(b, self.repo) for b in baixados],
@@ -264,7 +251,12 @@ def main():
     inst = Instalador(a[0], a[1])
     inst.com_3d = "--3d" in a
     try:
-        inst.instalar(modelos, opcao("--hsa", ""), int(opcao("--porta", "8188")), "--pouca-vram" in a)
+        with seguro.Trava(inst.pasta):
+            inst.instalar(modelos, opcao("--hsa", ""), int(opcao("--porta", "8188")), "--pouca-vram" in a)
+    except seguro.JaInstalando as e:
+        # outra instalação está rodando nesta pasta: não mexe em nada (nem no registro dela como erro)
+        print(e, flush=True)
+        sys.exit(3)
     except Exception as e:
         inst.etapa(f"ERRO: {e}")
         sys.exit(1)

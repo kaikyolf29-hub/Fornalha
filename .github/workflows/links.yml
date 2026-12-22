@@ -1,0 +1,22 @@
+name: Links de download (todo dia)
+
+# Um site que muda o link (ou passa a devolver uma página) aparece aqui antes de chegar a alguém.
+# O mesmo teste roda no CI a cada commit (job "Links de download"). Regras em docs/QUALIDADE.md.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  links:
+    name: Links de download
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Conferir os links (e baixar o 100STYLE inteiro)
+        run: python -I testes/downloads/conferir_links.py --completo

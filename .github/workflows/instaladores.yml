@@ -1,22 +1,40 @@
 name: Instaladores
 
-# Gera os instaladores a cada push (versões de teste, guardadas 90 dias em
-# Actions), instala cada um como a pessoa faria e testa o app instalado.
-# GERAR NÃO É PUBLICAR: nada vai para Releases (a venda e a atualização
-# privada são da Fase 5).
+# Gera os instaladores a cada push, instala cada um como a pessoa faria e testa o app instalado.
+# Fase 5 (venda): o instalador NÃO sai como artefato do GitHub (num repositório público qualquer conta logada
+# baixa artefato). Para pôr uma versão na loja: Actions → Instaladores → Run workflow → marcar
+# "publicar_na_loja". Depois dos testes, cada job envia o instalador para o Storage privado da loja (Supabase)
+# com o token OIDC do GitHub (sem segredo) e o job "Publicar na loja" aponta o site para esta compilação.
 
 on:
   push:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      publicar_na_loja:
+        description: "Depois dos testes, mandar estes instaladores para a loja e publicar no site"
+        type: boolean
+        default: false
+      versao:
+        description: "Nome da versão que o site mostra"
+        type: string
+        default: "0.1.5 acesso antecipado"
 
+permissions:
+  contents: read
+  id-token: write
+
+# um push novo cancela o teste do push anterior, mas nunca uma publicação na loja (Run workflow)
 concurrency:
-  group: instaladores-${{ github.ref }}
-  cancel-in-progress: true
+  group: instaladores-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   CARGO_TERM_COLOR: always
   TAURI_CLI: "@tauri-apps/cli@2"
+  # a janela mostra a data e o código da compilação (a pessoa vê se atualizou)
+  FORNALHA_COMPILACAO: ${{ github.sha }}
+  FORNALHA_DATA_COMPILACAO: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
 
 jobs:
   windows:
@@ -31,15 +49,16 @@ jobs:
         with:
           node-version: 22
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Avisos de licença das bibliotecas (vão dentro do instalador)
+        shell: bash
+        run: ./scripts/avisos/gerar.sh
       - name: Gerar instalador
         working-directory: app/src-tauri
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles nsis
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fornalha-windows
-          path: target/release/bundle/nsis/*.exe
-          retention-days: 90
 
       - name: Instalar sem perguntar (por usuário, sem administrador)
         shell: pwsh
@@ -96,6 +115,11 @@ jobs:
         shell: pwsh
         run: Stop-Process -Name fornalha -Force -ErrorAction SilentlyContinue
 
+      - name: Enviar o instalador para a loja (só no Run workflow com "publicar_na_loja")
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+        shell: bash
+        run: node scripts/loja/loja-ci.mjs enviar windows target/release/bundle/nsis/*-setup.exe
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -119,6 +143,12 @@ jobs:
         timeout-minutes: 30
         run: ./scripts/apt-instalar.sh libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev file rpm xvfb xdotool imagemagick dbus-x11
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Avisos de licença das bibliotecas (vão dentro do instalador)
+        shell: bash
+        run: ./scripts/avisos/gerar.sh
       - name: Gerar .deb, .rpm e AppImage
         working-directory: app/src-tauri
         env:
@@ -126,14 +156,6 @@ jobs:
           NO_STRIP: "true"
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles deb,rpm,appimage
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fornalha-linux
-          path: |
-            target/release/bundle/deb/*.deb
-            target/release/bundle/rpm/*.rpm
-            target/release/bundle/appimage/*.AppImage
-          retention-days: 90
 
       - name: Instalar o .deb e testar o MCP pelo executável instalado
         run: |
@@ -165,9 +187,29 @@ jobs:
           cd testes/mcp-e2e
           APPIMAGE_EXTRACT_AND_RUN=1 FORNALHA_HOME=$RUNNER_TEMP/fh3 FORNALHA_MCP_CMD="$GITHUB_WORKSPACE/$APP" FORNALHA_MCP_ARGS=--mcp node teste.mjs
 
+      - name: Enviar os instaladores para a loja (só no Run workflow com "publicar_na_loja")
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+        run: |
+          node scripts/loja/loja-ci.mjs enviar deb target/release/bundle/deb/*.deb
+          node scripts/loja/loja-ci.mjs enviar rpm target/release/bundle/rpm/*.rpm
+          node scripts/loja/loja-ci.mjs enviar appimage target/release/bundle/appimage/*.AppImage
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: foto-janela-linux
           path: janela-linux.png
           retention-days: 30
+
+  publicar:
+    name: Publicar na loja
+    needs: [windows, linux]
+    if: github.event_name == 'workflow_dispatch' && inputs.publicar_na_loja
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apontar o site para esta compilação
+        run: node scripts/loja/loja-ci.mjs publicar "${{ inputs.versao }}"

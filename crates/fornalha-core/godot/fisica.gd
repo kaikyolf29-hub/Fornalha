@@ -33,6 +33,7 @@ static func esqueleto(no: Node) -> Skeleton3D:
 
 ## Prepara a física do personagem. Devolve o simulador do ragdoll (ou null).
 static func preparar(modelo: Node3D, corpo: PhysicsBody3D) -> PhysicalBoneSimulator3D:
+	fios(modelo)
 	materiais(modelo)
 	var sk := esqueleto(modelo)
 	if sk == null:
@@ -107,9 +108,107 @@ static func cair(sim: PhysicalBoneSimulator3D, anim: AnimationPlayer, empurrao :
 	return true
 
 
+static var _render := ""
+
+
+## O visual do jogo pela bíblia (game.project.json → guia_visual.render): "realista" (padrão) ou "anime".
+static func render() -> String:
+	if _render == "":
+		_render = "realista"
+		var b = JSON.parse_string(FileAccess.get_file_as_string("res://game.project.json")) if FileAccess.file_exists("res://game.project.json") else null
+		if typeof(b) == TYPE_DICTIONARY and typeof(b.get("guia_visual")) == TYPE_DICTIONARY:
+			var r := String(b["guia_visual"].get("render", "realista")).to_lower()
+			if r in ["anime", "toon", "cel", "cel_shading"]:
+				_render = "anime"
+	return _render
+
+
+## Cabelo fio a fio (nível Máximo): a malha <id>_hair_strands traz cada fio como uma cadeia de arestas
+## (LINES), com a largura do fio no nome do material (_cabelo_fios_70 = 0,7 mm). Na Erethea vira um
+## EretheaHairStrands (fitas viradas para a câmera, brilho de cabelo, presas ao esqueleto) e os fios
+## tomam o lugar dos cards (o couro cabeludo e a camada de baixo ficam); com
+## fornalha/cabelo/cards_com_fios = true, os dois juntos. Na Godot comum as linhas ficam escondidas (linha
+## de 1 px não é cabelo) e os cards seguem fazendo o cabelo. Devolve quantos penteados viraram fios.
+static func fios(no: Node) -> int:
+	var feitos := 0
+	var erethea := ClassDB.class_exists("EretheaHairStrands") and render() != "anime"
+	for n in no.find_children("*_hair_strands*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or mi.has_meta("fios_feitos"):
+			continue
+		mi.set_meta("fios_feitos", true)
+		mi.visible = false
+		if not erethea:
+			continue
+		var largura := 0.0007
+		var cor := Color(0.25, 0.17, 0.11)
+		var mat := mi.mesh.surface_get_material(0) as BaseMaterial3D
+		if mat != null:
+			cor = mat.albedo_color
+			var nome := String(mat.resource_name)
+			var i := nome.rfind("_cabelo_fios_")
+			if i >= 0 and nome.substr(i + 13).is_valid_int():
+				largura = nome.substr(i + 13).to_int() * 0.00001
+		var cabelo: MeshInstance3D = ClassDB.instantiate("EretheaHairStrands")
+		cabelo.name = String(mi.name) + "_erethea"
+		cabelo.set("source_mesh", mi.mesh)
+		cabelo.set("width", largura)
+		cabelo.set("color_root", cor * 0.85)
+		cabelo.set("color_tip", cor)
+		cabelo.skin = mi.skin
+		mi.get_parent().add_child(cabelo)
+		cabelo.transform = mi.transform
+		# os nós são irmãos: o mesmo caminho até o esqueleto (sob o Skeleton3D, NodePath(".."))
+		cabelo.skeleton = mi.skeleton if not mi.skeleton.is_empty() else NodePath("..")
+		if not ProjectSettings.get_setting("fornalha/cabelo/cards_com_fios", false):
+			# os cards (material <id>_cabelo_cards) saem; a camada de baixo e o couro cabeludo ficam
+			for c in mi.get_parent().find_children("*", "MeshInstance3D", true, false):
+				var cm := c as MeshInstance3D
+				if cm.mesh != null and cm.mesh.get_surface_count() > 0 and cm.mesh.surface_get_material(0) != null \
+						and String(cm.mesh.surface_get_material(0).resource_name).contains("cabelo_cards"):
+					cm.visible = false
+		feitos += 1
+	return feitos
+
+
+## Visual anime: troca o material de cada peça pelo de faixas (com a textura e a cor dele) e põe o
+## contorno; cabelo em cards recorta pelo alfa e não leva contorno (seria uma linha em cada card).
+static func materiais_anime(no: Node) -> int:
+	var feitos := 0
+	var mi := no as MeshInstance3D
+	if mi != null and mi.mesh != null and not String(mi.name).contains("_hair_strands"):
+		for i in mi.mesh.get_surface_count():
+			var base := mi.get_active_material(i) as BaseMaterial3D
+			if base == null:
+				continue
+			var nome := String(base.resource_name)
+			var cards := nome.contains("cabelo_cards") or nome.contains("couro_cabeludo") or nome.contains("eyelash") or nome.contains("eyebrow")
+			var sm := ShaderMaterial.new()
+			sm.shader = load("res://Scripts/fornalha/anime.gdshader")
+			sm.set_shader_parameter("cor", base.albedo_color)
+			if base.albedo_texture:
+				sm.set_shader_parameter("textura", base.albedo_texture)
+				sm.set_shader_parameter("tem_textura", true)
+			sm.set_shader_parameter("usa_alfa", cards or base.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+			sm.set_shader_parameter("cor_do_vertice", nome.contains("cabelo_cards"))
+			if not cards and not nome.contains("olho") and not nome.contains("eyes"):
+				var linha := ShaderMaterial.new()
+				linha.shader = load("res://Scripts/fornalha/contorno.gdshader")
+				sm.next_pass = linha
+			mi.set_surface_override_material(i, sm)
+			feitos += 1
+	for f in no.get_children():
+		feitos += materiais_anime(f)
+	return feitos
+
+
 ## Materiais especiais: os cards de cabelo ganham o shader de cabelo (hash, brilho anisotrópico), o
 ## couro cabeludo vira hash e a pele ganha espalhamento sob a superfície (orelha contra a luz).
+## No visual anime, todos viram o material de faixas com contorno.
 static func materiais(no: Node) -> void:
+	if render() == "anime":
+		materiais_anime(no)
+		return
 	var mi := no as MeshInstance3D
 	if mi != null and mi.mesh != null:
 		for i in mi.mesh.get_surface_count():
@@ -124,6 +223,8 @@ static func materiais(no: Node) -> void:
 				sm.set_shader_parameter("atlas", base.albedo_texture)
 				if base.ao_texture:
 					sm.set_shader_parameter("dados", base.ao_texture)
+				if base.normal_texture:
+					sm.set_shader_parameter("normais", base.normal_texture)
 				mi.set_surface_override_material(i, sm)
 				mi.lod_bias = 8.0  # a simplificação de longe não pode comer as mechas finas
 			elif nome.contains("couro_cabeludo") and base != null:

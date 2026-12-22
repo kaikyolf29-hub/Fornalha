@@ -2,6 +2,7 @@
 // instaladores grandes (mais de 50 MB, o limite do Storage grátis do Supabase), guardados no R2 privado:
 //   PUT /r2/enviar/compilacoes/<commit>/<sistema>/<arquivo>   CI com o token OIDC do GitHub (sem segredo)
 //   GET /r2/baixar/compilacoes/<commit>/<sistema>/<arquivo>   download (o mesmo instalador do teste grátis)
+// e, a cada 2 horas (triggers no wrangler.jsonc), de manter a loja acordada.
 import { conferirTokenDoGitHub } from "../lib/oidc.js";
 
 const CAMINHO = /^compilacoes\/[0-9a-f]{40}\/(windows|deb|rpm|appimage)\/[A-Za-z0-9._-]{1,120}$/;
@@ -37,4 +38,14 @@ export async function tratar(request, env, jwks = jwksDoGitHub) {
   return env.ASSETS.fetch(request);
 }
 
-export default { fetch: (request, env) => tratar(request, env) };
+/**
+ * O Supabase grátis pausa o projeto depois de 7 dias com pouco uso do banco, e aí a compra fica sem chave
+ * (causa provável da loja fora do ar em 22/12/2026). /versao lê o banco de verdade; responder não basta, a versão tem que vir.
+ * O erro sobe para a execução aparecer como falha no painel da Cloudflare.
+ */
+export async function manterLojaAcordada(buscar = fetch) {
+  const r = await buscar("https://epnhhtqishyideuxgdix.supabase.co/functions/v1/loja/versao");
+  if (!r.ok || !(await r.json()).versao) throw new Error(`a loja não respondeu direito: ${r.status}`);
+}
+
+export default { fetch: (request, env) => tratar(request, env), scheduled: () => manterLojaAcordada() };

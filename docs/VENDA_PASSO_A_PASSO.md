@@ -77,7 +77,10 @@ A loja está no modo real, então o teste é uma compra de verdade que você est
 - **Storage do Supabase**: 1 GB no total, 50 MB por arquivo (o que passar disso vai sozinho para o R2, pelo Worker do site, até 100 MB) e 5 GB de download por mês (≈ 300 downloads de um
   instalador de 15 MB). Se o AppImage passar de 50 MB, ele não vai para a loja (o CI avisa) e ficam o .exe, o .deb e o
   .rpm. Quando apertar: mudar os downloads para o R2 (já criado; não cobra a saída de dados).
-- **Projeto grátis do Supabase pausa depois de 1 semana sem uso**. As visitas ao site contam como uso; se pausar, é
-  só abrir o painel e clicar em **Restore**.
+- **Projeto grátis do Supabase pausa depois de 7 dias com pouco uso do banco** (as visitas ao site podem não bastar: em
+  dezembro/2026 a loja saiu do ar, provavelmente por isso, e duas compras ficaram sem chave). O Worker do site consulta a loja a cada 2 horas
+  para isso não acontecer; garantia total só no plano Pro. Se mesmo assim cair: abrir o projeto `fornalha-loja` no
+  painel → **Resume project**. As compras feitas com a loja fora do ar a Stripe reenvia sozinha por até 3 dias; depois
+  disso, na Stripe → **Webhooks** → endpoint da Fornalha → **Event deliveries** → **Resend** (até 15 dias).
 - **E-mails do login**: o e-mail grátis do Supabase manda poucos por hora. Para muitas vendas, ligar um SMTP próprio
   (**Authentication → Emails → SMTP Settings**).

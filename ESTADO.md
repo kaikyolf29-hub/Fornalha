@@ -1376,3 +1376,15 @@ lançar versão nova (site e loja, como a 0.1.4) e criar regras para atualizaç�
   (rodada 46976751700) testou os instaladores do Windows e do Linux instalados; a loja respondeu que entrega
   "0.1.5 acesso antecipado" (commit 8a4a3d4). O site não abre daqui: conferir na loja que aparece a 0.1.5.
   `VERSAO_ANTERIOR` do job de atualização passou para 8a4a3d4 (a próxima versão é testada por cima desta).
+
+## Loja fora do ar: compra sem chave (22/12/2026)
+- **Sintoma:** depois da compra, a página Obrigado dizia "Algo deu errado". O endereço da loja no Supabase
+  (`epnhhtqishyideuxgdix.supabase.co`) não existe mais no DNS, igual ao de um projeto pausado do criador. O conector do
+  Supabase desta sessão está em outra conta, sem acesso ao `fornalha-loja`: a pausa é a causa provável, não confirmada
+  no painel.
+- **Compras sem chave:** duas, de 20 e 22/12 (R$ 0, com cupom), com o aviso da Stripe ainda pendente. Quando a loja
+  voltar, a Stripe reenvia sozinha por até 3 dias da compra; depois, **Resend** no painel (até 15 dias).
+- **Prevenção:** o Worker do site consulta `/versao` (lê o banco) a cada 2 horas (`triggers` no `wrangler.jsonc`). O
+  `links.yml` diário não serve para isso: agendamento do GitHub só roda no ramo padrão, onde ele não existe.
+- **Falta:** o criador reativar o projeto; publicar o Worker; conferir as duas chaves e a execução agendada no painel
+  da Cloudflare.

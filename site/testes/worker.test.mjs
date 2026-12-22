@@ -1,7 +1,8 @@
 // Worker do site: instaladores grandes no R2, só com o token OIDC do GitHub deste repositório.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tratar } from "../worker/index.js";
+import { readFileSync } from "node:fs";
+import worker, { tratar, manterLojaAcordada } from "../worker/index.js";
 import { b64url } from "../lib/loja.js";
 
 const enc = new TextEncoder();
@@ -64,4 +65,17 @@ test("caminho fora de compilacoes/<commit>/<sistema>/ é recusado; o resto é o 
   assert.equal((await tratar(new Request("https://x/r2/baixar/config.json"), env(), jwks)).status, 400);
   assert.equal((await tratar(new Request("https://x/r2/baixar/" + CH), env(), jwks)).status, 404);
   assert.equal(await (await tratar(new Request("https://x/index.html"), env(), jwks)).text(), "pagina");
+});
+
+test("a cada 2 horas o Worker consulta o banco da loja, e acusa quando ela não responde", async () => {
+  const chamadas = [];
+  await manterLojaAcordada(async (u) => { chamadas.push(u); return Response.json({ versao: "0.1.5" }); });
+  // a mesma loja que o site usa, numa rota que lê o banco
+  const api = readFileSync(new URL("../publico/site.js", import.meta.url), "utf8").match(/const API = "([^"]+)"/)[1];
+  assert.deepEqual(chamadas, [api + "/versao"]);
+  await assert.rejects(manterLojaAcordada(async () => new Response("pausado", { status: 540 })));
+  await assert.rejects(manterLojaAcordada(async () => Response.json({ versao: null })));
+  await assert.rejects(manterLojaAcordada(async () => { throw new TypeError("sem DNS"); }));
+  assert.equal(typeof worker.scheduled, "function");
+  assert.match(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8"), /"crons": \["23 \*\/2 \* \* \*"\]/);
 });
